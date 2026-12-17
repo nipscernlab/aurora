@@ -2,13 +2,13 @@
   "_leia": "Dados do manifesto dos CLIs de IA baixados sob demanda. Reescrito por scripts/sync-cli-manifest.js a partir de package.json e package-lock.json, e conferido por scripts/check-pinned-versions.js. A logica que consome isto, e o que cada campo significa, esta em main/ai/cli_manifest.ts. Nao edite a mao: rode npm i <pacote>@<versao> e depois node scripts/sync-cli-manifest.js.",
   "claude": {
     "base": "@anthropic-ai/claude-code",
-    "version": "2.1.303",
+    "version": "2.1.346",
     "platforms": {
       "win32:x64": {
         "pkg": "@anthropic-ai/claude-code-win32-x64",
-        "version": "2.1.303",
-        "tarball": "https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/-/claude-code-win32-x64-2.1.303.tgz",
-        "integrity": "sha512-op5a8/2XEY6vN3Zdg4o60IoWmmOgp048sZTsq6aDfAdhBl/brGuqAcgTBY2Jw6a6JXV1DrbirGcjVnO7v+L32g==",
+        "version": "2.1.346",
+        "tarball": "https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/-/claude-code-win32-x64-2.1.346.tgz",
+        "integrity": "sha512-lsfQLcDdCNeVx1go8Xz7u8ubi+d99wdUvFEKoj2DIY2AspCXSvQe4T1TR1wp1mhw3Fg2VJ7sbGpCPuN0+WmQVQ==",
         "exe": "claude.exe",
         "rg": null
       }

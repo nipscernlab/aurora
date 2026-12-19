@@ -281,7 +281,14 @@
     "ip-address": "^10.4.0",
     "js-yaml": "^4.3.2",
     "qs": "^6.16.1",
-    "undici@6": "^6.29.1"
+    "undici@6": "^6.29.1",
+    "electron-updater": {
+      ".": "$electron-updater",
+      "semver@7": "^7.8.6"
+    },
+    "app-builder-lib": {
+      "semver@7": "^7.8.6"
+    }
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.120",

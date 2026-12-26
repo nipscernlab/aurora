@@ -110,6 +110,7 @@ import pylibWatch from './main/python/pylib_watch.js';
 import sacStatus from './main/sac_status.js';
 import { isDev, componentsPath } from './main/paths.js';
 import tempGc from './main/temp_gc.js';
+import * as permissoes from './main/permissoes.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -289,21 +290,14 @@ if (acquiredLock) {
       log.warn('[csp] failed to install Content-Security-Policy:', e);
     }
 
-    // Pedidos de permissao (camera, microfone, geolocalizacao, notificacao,
-    // midi, hid...) eram CONCEDIDOS por padrao, porque nenhuma sessao tinha
-    // handler, e o iframe aurora-preview roda HTML arbitrario do usuario. A
-    // AURORA nao usa nenhuma dessas capacidades no renderer; a unica exigida
-    // por paginas comuns e a escrita saneada no clipboard (botao "copiar" de
-    // um export de grafico, o proprio Monaco). Nega-se o resto, com log, para
-    // um pedido legitimo futuro aparecer no main.log em vez de sumir calado.
+    // Permissoes de pagina: negadas por padrao, com log, menos a escrita
+    // saneada no clipboard e, so para as paginas da IDE, a leitura que o colar
+    // do Shell usa. A regra e o porque estao em main/permissoes.ts.
     try {
-      const permitidas = new Set(['clipboard-sanitized-write']);
-      session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
-        const ok = permitidas.has(permission);
-        if (!ok) log.info(`[perm] negado: ${permission} pedido por ${wc?.getURL?.() || '?'}`);
-        callback(ok);
+      permissoes.instalar(session.defaultSession, {
+        raizDoApp: app.getAppPath(),
+        urlDev: app.isPackaged ? undefined : process.env.AURORA_RENDERER_URL,
       });
-      session.defaultSession.setPermissionCheckHandler((_wc, permission) => permitidas.has(permission));
     } catch (e) {
       log.warn('[perm] failed to install permission handlers:', e);
     }

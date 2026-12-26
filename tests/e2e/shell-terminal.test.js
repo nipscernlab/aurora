@@ -137,4 +137,34 @@ describe('Aurora E2E — TCMD terminal (xterm + pty)', () => {
     await waitForText(/tick 8/, 15_000);
     expect(await screenText()).toMatch(/tick 8/);
   }, 45_000);
+
+  // Colar le o clipboard com navigator.clipboard.readText(), e a sessao nega
+  // permissoes de pagina por padrao (main/permissoes.ts). Quando a negativa
+  // levou junto o clipboard-read, Ctrl+V e o botao direito nao colavam nada,
+  // sem erro na tela, da v6.15.0 ate o conserto. O comando colado calcula o
+  // que imprime, entao "colou-42" so aparece se ele foi colado E executado.
+  // Escreve no clipboard da maquina: rodando localmente, o que estava copiado
+  // se perde.
+  async function copiar(texto) {
+    await window.evaluate((t) => navigator.clipboard.writeText(t), texto);
+  }
+
+  it('pastes the clipboard with Ctrl+V', async () => {
+    await copiar('Write-Output "colou-$(6*7)"');
+    await focusTerm();
+    await window.keyboard.press('Control+V');
+    await waitForText(/colou-\$\(6\*7\)/); // o colar e assincrono: so depois do texto vem o Enter
+    await window.keyboard.press('Enter');
+    await waitForText(/colou-42/, 10_000);
+    expect(await screenText()).toMatch(/colou-42/);
+  }, 30_000);
+
+  it('pastes the clipboard with a right click', async () => {
+    await copiar('Write-Output "direito-$(6*8)"');
+    await window.click('#terminal-tcmd .xterm-screen', { button: 'right' });
+    await waitForText(/direito-\$\(6\*8\)/);
+    await window.keyboard.press('Enter');
+    await waitForText(/direito-48/);
+    expect(await screenText()).toMatch(/direito-48/);
+  }, 30_000);
 });

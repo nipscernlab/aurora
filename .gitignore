@@ -355,6 +355,7 @@ main/ipc/git.js
 main/ipc/compile.js
 main/ipc/prism.js
 main/paths.js
+main/permissoes.js
 main/python/pylib_paths.js
 main/ipc/project.js
 main/ai/tools.js

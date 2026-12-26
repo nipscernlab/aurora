@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is
 loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project loosely follows [Semantic Versioning](https://semver.org).
 
+## [7.1.1](https://github.com/nipscernlab/aurora/compare/v7.1.0...v7.1.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** close four security alerts within the current ranges ([#377](https://github.com/nipscernlab/aurora/issues/377)) ([e9dbe8b](https://github.com/nipscernlab/aurora/commit/e9dbe8b0d4c10b59895478762c5e31eb795d7525))
+
 ## [7.1.0](https://github.com/nipscernlab/aurora/compare/v7.0.0...v7.1.0) (2026-11-08)
 
 

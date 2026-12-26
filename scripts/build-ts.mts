@@ -1,5 +1,4 @@
-// @ts-check
-// build-ts.js: `npm run build:ts`. Emite o .js de cada .ts do repositorio.
+// build-ts.mts: `npm run build:ts`. Emite o .js de cada .ts do repositorio.
 //
 // Sao dois tsc porque sao dois mundos:
 //
@@ -16,45 +15,41 @@
 // Os .js emitidos estao no .gitignore e scripts/check-no-generated-js.js
 // impede que entrem no git. Um .ts novo no main/ pede a linha dele la.
 //
-// Uso:  node scripts/build-ts.js
+// Uso:  node scripts/build-ts.mts
 
-'use strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(import.meta.dirname, '..');
 const TSC = path.join(REPO, 'node_modules', 'typescript', 'bin', 'tsc');
 const MAIN_DIR = path.join(REPO, 'main');
 const MAIN_OUT = path.join(REPO, 'node_modules', '.cache', 'tsc-main', 'main');
 
-/** @param {string} config */
-function tsc(config) {
+/* v8 ignore start */ // chama o tsc de verdade: quem o executa e o npm run build:ts, que todo job do CI roda
+function tsc(config: string): void {
   const r = spawnSync(process.execPath, [TSC, '-p', config], { cwd: REPO, stdio: 'inherit' });
   if (r.status !== 0) {
     console.error(`[build-ts] tsc -p ${config} falhou (codigo ${r.status})`);
     process.exit(r.status || 1);
   }
 }
+/* v8 ignore stop */
 
-/**
- * Todos os .ts sob main/ (sem os .d.ts, que nao emitem nada), relativos a main/.
- * @param {string} dir
- * @returns {string[]}
- */
-function fontesTs(dir) {
-  /** @type {string[]} */
-  const achados = [];
+/** Todos os .ts sob `dir` (sem os .d.ts, que nao emitem nada), relativos a `base` (o main/). */
+export function fontesTs(dir: string, base: string = MAIN_DIR): string[] {
+  const achados: string[] = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) achados.push(...fontesTs(p));
-    else if (e.name.endsWith('.ts') && !e.name.endsWith('.d.ts')) achados.push(path.relative(MAIN_DIR, p));
+    if (e.isDirectory()) achados.push(...fontesTs(p, base));
+    else if (e.name.endsWith('.ts') && !e.name.endsWith('.d.ts')) achados.push(path.relative(base, p));
   }
   return achados;
 }
 
-function main() {
+/* v8 ignore start */ // depende do tsc acima; coberto pelo npm run build:ts de cada job do CI
+function main(): void {
   tsc('tsconfig.build.json');
 
   const fontes = fontesTs(MAIN_DIR);
@@ -73,4 +68,6 @@ function main() {
   console.log(`[build-ts] main/: ${fontes.length} .ts emitido(s) como CommonJS`);
 }
 
-main();
+// a cola da linha de comando
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) main();
+/* v8 ignore stop */

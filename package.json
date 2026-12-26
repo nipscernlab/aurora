@@ -16,7 +16,7 @@
   "main": "main.js",
   "scripts": {
     "bootstrap": "node scripts/sync-cli-manifest.js && node scripts/check-pinned-versions.js && node components/Scripts/download-toolchain.cts && node components/Scripts/download-yanc.cts && node components/Scripts/download-gtkwave-nipscern.cts && node components/Scripts/download-surfer.js && node components/Scripts/download-verible.cts && node components/Scripts/download-clang-format.js && node components/Scripts/download-slang-server.cts && node components/Scripts/download-tree-sitter-grammars.js && node components/Scripts/download-docs.js && node components/Scripts/copy-components.js",
-    "build:ts": "node scripts/build-ts.js",
+    "build:ts": "node scripts/build-ts.mts",
     "build:renderer": "vite build",
     "predev": "npm run build:ts",
     "dev": "node scripts/dev.js",

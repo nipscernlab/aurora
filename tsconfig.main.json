@@ -11,7 +11,7 @@
   // python_locator.js...) e sem allowJs o tsc nao os enxerga (TS7016). Mas
   // com allowJs o tsc quer emitir esses .js tambem, e emitir no lugar seria
   // gravar cada .js por cima dele mesmo (TS5055). Por isso a saida vai para
-  // um diretorio a parte, e scripts/build-ts.js copia de la so os .js que
+  // um diretorio a parte, e scripts/build-ts.mts copia de la so os .js que
   // vieram de um .ts.
   //
   // noCheck: este config so EMITE. Com allowJs o tsc honraria o `// @ts-check`

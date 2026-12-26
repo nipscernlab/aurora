@@ -59,7 +59,7 @@
     "Anything that becomes a FILE or a DIRECTORY uses 'SAPHO' alone. An '&' is",
     "legal in Windows paths but breaks unquoted scripts, so 'SAPHO & AURORA'",
     "stays where it is display text (About panel, wordmark).",
-    "build.appId MUST match app.setAppUserModelId() in main.js: shortcuts are",
+    "build.appId MUST match app.setAppUserModelId() in main.ts: shortcuts are",
     "stamped with appId, and when the two disagree Windows treats the running",
     "window and the pinned shortcut as different applications, so taskbar",
     "grouping and the jumplist attach to the wrong identity. They diverged",

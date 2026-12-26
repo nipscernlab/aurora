@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * Electron entry point.
  *
@@ -6,12 +5,19 @@
  * the boot order is: lifecycle → IPC handlers (incl. updater IPC) → splash.
  * The autoUpdater itself initializes lazily, ~2 s after the main window
  * shows; only the IPC handlers are registered eagerly here.
+ *
+ * No unit test loads this file: importing it boots the application. What it
+ * does is exercised by the end-to-end suite (tests/e2e/), which launches the
+ * real AURORA, so the whole file sits inside a v8 ignore fence. Logic worth a
+ * unit test goes into a module under main/ and is only called from here.
  */
 
-const { app, crashReporter, session } = require('electron');
-const log = require('electron-log');
+/* v8 ignore start */ // arranque do Electron: so os testes de tests/e2e/ o executam
 
-const { configureLogger } = require('./main/logger');
+import { app, crashReporter, session } from 'electron';
+import log from 'electron-log';
+
+import { configureLogger } from './main/logger.js';
 configureLogger(); // before anything else so all subsequent log calls use it
 
 // Main-process safety net. There was no crashReporter and no top-level handler,
@@ -66,41 +72,47 @@ if (process.platform === 'win32') {
   catch (_) { /* setAppUserModelId is best-effort; failure here doesn't block boot */ }
 }
 
-const lifecycle = require('./main/lifecycle');
-const windows = require('./main/windows');
-const updater = require('./main/updater');
+import lifecycle from './main/lifecycle.js';
+import * as windows from './main/windows.js';
+import updater from './main/updater.js';
 
-const filesIpc = require('./main/ipc/files');
-const projectIpc = require('./main/ipc/project');
-const compileIpc = require('./main/ipc/compile');
-const executorIpc = require('./main/compile/executor');
-const prismIpc = require('./main/ipc/prism');
-const veribleLsp = require('./main/lsp/verible_lsp');
-const slangLsp = require('./main/lsp/slang_lsp');
-const clangFormat = require('./main/format/clang_format');
-const pythonFormat = require('./main/format/python_format');
-const treeSitter = require('./main/treesitter/grammars');
-const systemIpc = require('./main/ipc/system');
-const aiIpc = require('./main/ipc/ai');
-const gitIpc = require('./main/ipc/git');
-const githubAuthIpc = require('./main/ipc/github_auth');
-const githubForgetIpc = require('./main/ipc/github_forget');
-const gitlabAuthIpc = require('./main/ipc/gitlab_auth');
-const spfLocatorIpc = require('./main/ipc/spf_locator');
-const bugReportIpc = require('./main/ipc/bug_report');
-const componentsIpc = require('./main/ipc/components');
-const exemplosIpc = require('./main/ipc/exemplos');
-const searchIpc = require('./main/ipc/search');
-const historicoIpc = require('./main/ipc/history');
-const shellIpc = require('./main/ipc/shell');
-const previewIpc = require('./main/ipc/preview');
-const surferTabIpc = require('./main/ipc/surfer_tab');
-const pylibsIpc = require('./main/ipc/pylibs');
-const docsIpc = require('./main/ipc/docs');
-const docsWindowIpc = require('./main/ipc/docs_window');
-const treeUndoIpc = require('./main/ipc/tree_undo');
-const runLogIpc = require('./main/ipc/run_log');
-const pylibWatch = require('./main/python/pylib_watch');
+import filesIpc from './main/ipc/files.js';
+import * as projectIpc from './main/ipc/project.js';
+import * as compileIpc from './main/ipc/compile.js';
+import executorIpc from './main/compile/executor.js';
+import * as prismIpc from './main/ipc/prism.js';
+import * as veribleLsp from './main/lsp/verible_lsp.js';
+import * as slangLsp from './main/lsp/slang_lsp.js';
+import clangFormat from './main/format/clang_format.js';
+import pythonFormat from './main/format/python_format.js';
+import * as treeSitter from './main/treesitter/grammars.js';
+import systemIpc from './main/ipc/system.js';
+import aiIpc from './main/ipc/ai.js';
+import * as gitIpc from './main/ipc/git.js';
+import githubAuthIpc from './main/ipc/github_auth.js';
+import * as githubForgetIpc from './main/ipc/github_forget.js';
+import gitlabAuthIpc from './main/ipc/gitlab_auth.js';
+import spfLocatorIpc from './main/ipc/spf_locator.js';
+import * as bugReportIpc from './main/ipc/bug_report.js';
+import * as componentsIpc from './main/ipc/components.js';
+import exemplosIpc from './main/ipc/exemplos.js';
+import searchIpc from './main/ipc/search.js';
+import historicoIpc from './main/ipc/history.js';
+import shellIpc from './main/ipc/shell.js';
+import * as previewIpc from './main/ipc/preview.js';
+import surferTabIpc from './main/ipc/surfer_tab.js';
+import pylibsIpc from './main/ipc/pylibs.js';
+import docsIpc from './main/ipc/docs.js';
+import docsWindowIpc from './main/ipc/docs_window.js';
+import treeUndoIpc from './main/ipc/tree_undo.js';
+import * as runLogIpc from './main/ipc/run_log.js';
+import pylibWatch from './main/python/pylib_watch.js';
+import sacStatus from './main/sac_status.js';
+import { isDev, componentsPath } from './main/paths.js';
+import tempGc from './main/temp_gc.js';
+import fs from 'node:fs';
+import path from 'node:path';
+
 
 // Scheme privileges are read once, at Chromium startup — this MUST stay above
 // app.whenReady (the handler itself is installed inside it, further down).
@@ -150,7 +162,7 @@ if (acquiredLock) {
   updater.registerIpc();
   // Smart App Control: o renderer pergunta no boot e avisa se a maquina esta
   // em modo de bloqueio, onde a toolchain sem assinatura nao roda (relato #6).
-  require('./main/sac_status').register();
+  sacStatus.register();
 
   app.whenReady().then(async () => {
     // ANTES de qualquer janela: se uma atualizacao foi baixada numa sessao
@@ -162,7 +174,6 @@ if (acquiredLock) {
     // mostrar uma janela que vai morrer em seguida. Se nao houver pendente, ou
     // se a rede nao responder no prazo curto, a funcao devolve falso na hora e
     // o arranque segue como sempre.
-    const { isDev, componentsPath } = require('./main/paths');
     if (!isDev && await updater.aplicarAtualizacaoPendente()) return;
 
     // MSYS tools (bash/make under the Verilator build, and cocotb) resolve
@@ -172,8 +183,6 @@ if (acquiredLock) {
     // break. Create it once at startup; best-effort (absence only re-triggers
     // the warning, never crashes boot).
     try {
-      const fs = require('fs');
-      const path = require('path');
       fs.mkdirSync(path.join(componentsPath, 'Packages', 'msys', 'tmp'), { recursive: true });
     } catch (_) { /* best-effort */ }
 
@@ -183,21 +192,21 @@ if (acquiredLock) {
     // build can read stale artifacts. Synchronous on purpose — ordered strictly
     // before the renderer (and thus any compile) comes up. See main/temp_gc.js.
     try {
-      require('./main/temp_gc').clearTempFolderSync(componentsPath);
+      tempGc.clearTempFolderSync(componentsPath);
     } catch (_) { /* best-effort */ }
 
     // Rede de segurança da mesma família: se a sessão anterior caiu, o que a
     // árvore tinha removido ficou esperando em userData em vez de estar na
     // Lixeira. Não é perda, é lugar errado — mandamos para onde deveria ter
     // chegado. Sem await: nada depende disto para a janela subir.
-    require('./main/ipc/tree_undo').drain()
-      .catch((e) => log.warn('[main] falha ao esvaziar a espera do desfazer:', e));
+    treeUndoIpc.drain()
+      .catch((e: unknown) => log.warn('[main] falha ao esvaziar a espera do desfazer:', e));
 
     // Universal startup temp hygiene (best-effort, non-blocking, startup ONLY —
     // synchronous fs at quit would slow the close). Clears the AI image-attachment
     // carry-over (one-shot per turn) AND the stale aurora-mcp-<pid>.json configs
     // Claude Code writes, which were never cleaned and piled up. See main/temp_gc.js.
-    try { require('./main/temp_gc').runStartupGC(); } catch (_) { /* best-effort */ }
+    try { tempGc.runStartupGC(); } catch (_) { /* best-effort */ }
 
     // Render the initial jumplist before the user has a chance to
     // right-click the taskbar icon. createMainWindow used to handle
@@ -308,3 +317,4 @@ if (acquiredLock) {
     windows.createSplashScreen(); // splash schedules createMainWindow itself
   });
 }
+/* v8 ignore stop */

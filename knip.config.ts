@@ -70,7 +70,7 @@ function entradasDasPaginas(): string[] {
 
 const config: KnipConfig = {
   entry: [
-    'main.js',                 // Electron main process (package.json "main")
+    'main.ts',                 // Electron main process (package.json "main" is its emitted main.js)
     'js/app/preload*.js',      // 4 contextBridge preloads, loaded by path
     'scripts/*.{js,mts}',      // npm-run build/release/bootstrap helpers
     'components/Scripts/*.js', // toolchain download/copy (npm run bootstrap)
@@ -90,7 +90,7 @@ const config: KnipConfig = {
   // aparecia como sem uso. Os .js gerados ao lado de cada .ts estao no
   // .gitignore, que o knip respeita.
   project: [
-    'main.js',
+    'main.ts',
     'main/**/*.{js,ts}',
     'js/**/*.{js,ts}',
     'scripts/*.{js,mts}',

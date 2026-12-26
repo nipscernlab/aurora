@@ -1,5 +1,5 @@
 {
-  // Emite os .js dos .ts do PROCESSO PRINCIPAL (main/). O main/ e CommonJS:
+  // Emite os .js dos .ts do PROCESSO PRINCIPAL (main.ts e main/). O main/ e CommonJS:
   // o Electron carrega main.js com require, e cada modulo faz
   // `require('./x')` sem extensao. O tsconfig.build.json emite ESM para o
   // renderer, entao um .ts no main/ precisa deste config a parte, com
@@ -29,5 +29,5 @@
     "rootDir": ".",
     "outDir": "node_modules/.cache/tsc-main"
   },
-  "include": ["main/**/*.ts"]
+  "include": ["main.ts", "main/**/*.ts"]
 }

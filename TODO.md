@@ -1641,7 +1641,8 @@ linha, porque linha apodrece.
 - [x] ~~Nenhuma sessão tem `setPermissionRequestHandler`; pedidos de permissão do
   iframe aurora-preview (que roda HTML arbitrário) são concedidos por padrão.~~
   Feito em 03/09/2026: negado por padrão na sessão, com log; só a escrita
-  saneada no clipboard passa.
+  saneada no clipboard passa. Em 26/12/2026 a leitura do clipboard voltou para
+  as páginas da própria IDE, que o colar do Shell usa (`main/permissoes.ts`).
 - [x] ~~main/ipc/preview.js: a raiz servida é a pasta inteira do arquivo visualizado,
   com `connect-src https:`; um .html na home entrega a árvore toda, inclusive
   .ssh. Arquivo na raiz da unidade também quebra a checagem (`C:\\`).~~ Feito

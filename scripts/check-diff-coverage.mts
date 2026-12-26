@@ -36,7 +36,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /** Pastas cujo codigo a regra cobre. Testes e configs ficam de fora. */
-export const ESCOPO: readonly string[] = ['js/', 'main/', 'html/', 'scripts/', 'main.js'];
+export const ESCOPO: readonly string[] = ['js/', 'main/', 'html/', 'scripts/', 'main.ts'];
 
 const EXTENSOES = /\.(?:js|mjs|cjs|ts|mts|cts)$/;
 

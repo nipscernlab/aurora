@@ -30,13 +30,13 @@ const IG = (qual) => `/* v8 ${'ignore'} ${qual} */`;
 
 describe('noEscopo', () => {
   it('cobre o codigo da aplicacao e os scripts', () => {
-    for (const f of ['js/a.ts', 'js/ui/b.js', 'main/c.ts', 'main.js', 'html/prism/p.ts', 'scripts/x.mts']) {
+    for (const f of ['js/a.ts', 'js/ui/b.js', 'main/c.ts', 'main.ts', 'html/prism/p.ts', 'scripts/x.mts']) {
       expect(noEscopo(f), f).toBe(true);
     }
   });
 
   it('deixa de fora teste, declaracao de tipo, config e o que nao e codigo', () => {
-    for (const f of ['tests/unit/a.test.js', 'js/types.d.ts', 'vitest.config.ts', 'js/a.css', 'main.json', 'mainX.js']) {
+    for (const f of ['tests/unit/a.test.js', 'js/types.d.ts', 'vitest.config.ts', 'js/a.css', 'main.json', 'mainX.js', 'main.js']) {
       expect(noEscopo(f), f).toBe(false);
     }
   });

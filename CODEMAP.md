@@ -11,7 +11,7 @@ depends on but does not enforce, each learned from something breaking.
 AURORA is an Electron app, so code runs in three places that cannot call each
 other directly.
 
-- **Main process** (`main.js`, `main/`). Node.js: files, child processes (the
+- **Main process** (`main.ts`, `main/`). Node.js: files, child processes (the
   compilers, simulators, Git), windows, updates. Most files are CommonJS
   `.js`; the `.ts` ones are compiled to CommonJS by `tsconfig.main.json`.
 - **Preload** (`js/app/preload*.js`). One per window. It runs sandboxed, so

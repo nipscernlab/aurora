@@ -27,7 +27,7 @@
   "include": [
     "js",
     "main",
-    "main.js",
+    "main.ts",
     "scripts",
     "components/Scripts",
     "html"

@@ -3,7 +3,7 @@
  *
  * A ponte tem tres pontas que ninguem conferia juntas: o preload
  * (js/app/preload*.js) expoe metodos e chama canais de IPC; o main
- * (main.js e main/) atende os canais; o renderer (js/, html/, index.html)
+ * (main.ts e main/) atende os canais; o renderer (js/, html/, index.html)
  * chama os metodos. Cada ponta podia divergir sem erro nenhum: um metodo
  * chamado que o preload nao expoe e `undefined` so na hora do clique (foi o
  * caso do `getSystemInfo` do relato por e-mail e do `homePath` da lista de
@@ -95,7 +95,7 @@ function semComentarios(s) {
 const escapar = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 describe('preload e main', () => {
-  const main = arquivosRastreados(['main.js', 'main/'], /\.(js|ts|cjs)$/)
+  const main = arquivosRastreados(['main.ts', 'main/'], /\.(js|ts|cjs)$/)
     .map((f) => fs.readFileSync(f, 'utf8'))
     .join('\n');
 

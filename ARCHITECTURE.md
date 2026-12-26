@@ -345,11 +345,11 @@ deixando arquivos órfãos, atalhos duplicados e uma entrada de desinstalação 
 Renomeie antes de implantar, nunca depois.
 
 O `build.appId` e o `app.setAppUserModelId` precisam concordar. O
-[main.js](main.js) define o identificador no arranque e o electron-builder carimba
+[main.ts](main.ts) define o identificador no arranque e o electron-builder carimba
 os atalhos com o `appId`; quando divergem, o Windows trata a janela em execução e
 o atalho fixado como aplicações diferentes, e o agrupamento na barra de tarefas
 mais a jumplist prendem na identidade errada. Eles divergiram até 06/08/2026, que
-é por que a correção da jumplist documentada no `main.js` nunca pegou por
+é por que a correção da jumplist documentada no `main.ts` nunca pegou por
 completo.
 
 Comentários não vão dentro do bloco `build`, porque o electron-builder valida

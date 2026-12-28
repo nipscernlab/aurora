@@ -177,3 +177,22 @@ jobs:
         run: npx electron-builder --win --x64 --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # So na PR de release: baixa a toolchain de verdade e compila e simula um
+      # processador com ela. O release.yml roda os mesmos tres passos, mas la a
+      # tag e a release ja existem; aqui a falha impede o merge que as cria
+      # (diretrizes, secao 6; #279). Ficam neste job, e nao num proprio, porque
+      # este e o obrigatorio no main. E ficam no fim para nao mudar o que os
+      # passos de cima testam, que rodam sem components/.
+      - name: Bootstrap toolchain bundle (release PR only)
+        if: ${{ startsWith(github.head_ref, 'release-please--') }}
+        run: npm run bootstrap
+
+      # Os downloaders saem com 0 quando falham, e o teste pula sem os binarios.
+      - name: Verify toolchain sentinels (release PR only)
+        if: ${{ startsWith(github.head_ref, 'release-please--') }}
+        run: node scripts/verify-toolchain-sentinels.mts
+
+      - name: Toolchain integration (release PR only)
+        if: ${{ startsWith(github.head_ref, 'release-please--') }}
+        run: npm run test:toolchain

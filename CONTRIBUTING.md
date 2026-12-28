@@ -181,6 +181,10 @@ segments of `version` in the `docs_aurora` manifest must equal the new
 cannot be merged. Publish the manual for that version from `docs_aurora`, then
 re-run the failed job; nothing in the pull request has to change.
 
+At the end, the same job downloads the toolchain and runs `npm run
+test:toolchain`, so a broken compiler or simulator stops the merge instead of
+showing up after the tag exists. Other pull requests skip those steps.
+
 Aurora Intelligence only knows what `js/ai/system_prompt.ts`,
 `resources/sapho_rules.json` and the tool descriptions tell it. When a release
 moves `YANC_TAG`, update `EXPECTED_SHA256` beside it (the `digest` of the release

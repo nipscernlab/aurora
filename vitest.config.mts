@@ -47,15 +47,22 @@ export default defineConfig({
     testTimeout: 20_000,
     hookTimeout: 20_000,
     coverage: {
-      // `npm run test:coverage` (and CI) measure coverage of the source the unit
-      // tests actually exercise. `all:false` keeps the report to the modules the
-      // tests import (meaningful for the current pure-module suite) rather than
-      // diluting it with the whole renderer/main tree at 0%.
+      // A conta e sobre a arvore inteira, e nao so sobre os modulos que algum
+      // teste importa: sem o `include`, um arquivo novo sem teste nenhum nem
+      // aparece no total. As pastas sao as do ESCOPO do check-diff-coverage.mts.
       provider: 'v8',
       reporter: ['text-summary', 'lcov'],
       reportsDirectory: './coverage',
-      all: false,
-      exclude: ['**/*.test.js', '**/node_modules/**', 'dist/**', 'components/**', 'tests/**', '**/*.config.*'],
+      include: ['{js,main,html,scripts}/**/*.{js,mjs,cjs,ts,mts,cts}', 'main.ts'],
+      exclude: ['**/*.d.ts', '**/node_modules/**'],
+      // O piso, em porcentagem inteira. So sobe: quando o total passar do
+      // inteiro seguinte, suba o numero aqui; nunca baixe para um PR passar.
+      thresholds: {
+        statements: 62,
+        branches: 58,
+        functions: 59,
+        lines: 64,
+      },
     },
   },
 });

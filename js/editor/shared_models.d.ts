@@ -12,4 +12,14 @@ import type * as Monaco from 'monaco-editor';
 export const SharedModelRegistry: {
   /** O modelo do Monaco aberto para este arquivo, em qualquer painel, ou null. */
   getModel(filePath: string): Monaco.editor.ITextModel | null;
+  /** O modelo do arquivo, criado na primeira vez; cada acquire pede um release. */
+  acquire(filePath: string, content: string, language: string): Monaco.editor.ITextModel;
+  /** Solta uma referencia; a ultima descarta o modelo. */
+  release(filePath: string): void;
+  /** Algum painel ainda segura este arquivo? */
+  has(filePath: string): boolean;
+  /** O texto difere do que foi gravado por ultimo? */
+  isDirty(filePath: string): boolean;
+  /** O texto de agora passa a ser o gravado. */
+  markSaved(filePath: string): void;
 };

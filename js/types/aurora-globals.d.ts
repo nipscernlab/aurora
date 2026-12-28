@@ -236,6 +236,10 @@ interface AuroraElectronAPI {
   onShellExit(cb: (payload: { id: string; code?: number | null }) => void): () => void;
   /** As flags que o override de um passo nao pode tocar (main/compilation/protected_flags). */
   getProtectedFlags(step?: string): Promise<unknown>;
+  /** Abre uma vaga em aurora-preview:// para a previa de um HTML (main/ipc/preview.ts). */
+  previewRegister(filePath: string, content?: string): Promise<{ id?: string; url?: string } | null | undefined>;
+  /** Fecha a vaga da previa. */
+  previewUnregister(id: string): Promise<unknown>;
   /** Os binarios que o executor de specs aceita rodar. */
   listAllowedBinaries(): Promise<unknown>;
 }
@@ -316,13 +320,15 @@ declare global {
       markSaved(filePath: string): void;
       release(filePath: string): void;
     };
+    /** O gerenciador dos editores do painel principal (js/editor/monaco_editor.js). */
+    EditorManager?: typeof import('../editor/monaco_editor.js').EditorManager;
     /** Espelho do ProjectStore para quem ainda nao o importa (js/project/project_store.ts). */
     ProjectStore?: typeof import('../project/project_store.js').ProjectStore;
     gitAPI?: AuroraGitAPI;
     aiAPI?: AuroraAiAPI;
     /** O cartao de "nenhum projeto" na arvore (js/tree/file_tree_manager.ts). */
     renderTreeEmptyState?: () => void;
-    /** Os paineis do editor dividido (js/editor/split_editor.js), cada um com as suas abas. */
+    /** Os paineis do editor dividido (js/editor/split_editor.ts), cada um com as suas abas. */
     SplitEditorManager?: {
       panes?: Array<{
         tabs?: Map<string, { editor?: unknown; editorDiv?: HTMLElement }>;

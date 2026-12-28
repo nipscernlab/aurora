@@ -1843,8 +1843,8 @@ chamar o carregador AMD como `window.require`, o que deixou o boot testável
 vertical), a criação e os recursos do editor, e então a conversão, que pede
 `.ts` (ou `.d.ts`) para os vizinhos que ele importa (`ai_selection_widget`,
 `lsp_integration`, `slang_integration`, `treesitter_highlight`, os dois
-formatadores). Depois o `js/editor/split_editor.js`, e o `js/git/git_panel.js`
-(2105) por último, porque só um módulo o importa.
+formatadores). O `split_editor` já é `.ts`. O `js/git/git_panel.js` (2105) fica
+por último, porque só um módulo o importa.
 
 Teste vermelho local de AMBIENTE, em 06/10: o `genPrismSkins` falha porque o
 `components/SAPHO` desta máquina foi trocado fora da sessão (aparecem

@@ -127,6 +127,12 @@ end-to-end test under `tests/e2e/` and is fenced with v8's `ignore start` and
 `ignore stop` comments, with the reason next to them. That fence is the only
 way past the check, and it stays visible in review.
 
+Total coverage has a floor too, recorded under `thresholds` in
+`vitest.config.mts`, and `npm run test:coverage` fails below it. It counts the
+whole source tree, files no test loads included. The floor only goes up: raise
+it when the total passes the next whole number, and never lower it to let a
+change through.
+
 ## For maintainers
 
 ### The toolchain is not in the source tree

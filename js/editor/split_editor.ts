@@ -1,5 +1,5 @@
 /**
- * split_editor.js: Split Monaco Editor Manager
+ * split_editor.ts: Split Monaco Editor Manager
  * Supports up to 3 independent editor panes side-by-side.
  * Each pane has its own tab bar and Monaco instances.
  * Non-focused panes receive a subtle dim overlay.
@@ -14,13 +14,48 @@ import { attachAiSelectionWidget } from './ai_selection_widget.js';
 import { installEmptyPlaceholder } from './empty_placeholder.js';
 import { renderMarkdown, highlightCodeBlocks, linkifyFileRefs } from '../ai/chat_render.js';
 import { languageFromPath } from './editor_language.js';
+import type * as Monaco from 'monaco-editor';
+
+// O loader do Monaco publica `monaco` como global; quando este modulo cria um
+// editor ele ja esta de pe.
+declare const monaco: typeof Monaco;
+
+type EditorDoMonaco = Monaco.editor.IStandaloneCodeEditor;
+
+/**
+ * O editor de uma aba do painel: um do Monaco, ou o substituto minimo que a
+ * previa renderizada usa. So os tres primeiros metodos existem nos dois.
+ */
+type EditorDaAba = Pick<EditorDoMonaco, 'layout' | 'focus' | 'dispose'>
+    & Partial<Pick<EditorDoMonaco, 'getValue' | 'getAction'>>;
+
+interface AbaDoPainel {
+    editor: EditorDaAba;
+    editorDiv: HTMLElement;
+}
+
+interface OpcoesDaAba {
+    preview?: boolean;
+}
+
+interface OpcoesDaPrevia {
+    sourcePath: string;
+    kind: 'html' | 'markdown';
+    content: string;
+    previewUrl?: string | null;
+    previewId?: string | null;
+}
 
 const MIN_PANE_WIDTH = 120;
 
 // ─── SplitResizer ─────────────────────────────────────────────────────────────
 
 class SplitResizer {
-    constructor(leftEl, rightEl) {
+    leftEl: HTMLElement;
+    rightEl: HTMLElement;
+    element: HTMLElement;
+
+    constructor(leftEl: HTMLElement, rightEl: HTMLElement) {
         this.leftEl  = leftEl;
         this.rightEl = rightEl;
         this.element = this._build();
@@ -33,7 +68,7 @@ class SplitResizer {
         el.addEventListener('mousedown', (e) => {
             e.preventDefault();
             let active = true;
-            let raf = null;
+            let raf: number | null = null;
             const startX      = e.clientX;
             const startLeftW  = this.leftEl.offsetWidth;
             const startRightW = this.rightEl.offsetWidth;
@@ -41,7 +76,7 @@ class SplitResizer {
 
             document.body.classList.add('resizing-vertical');
 
-            const onMove = (ev) => {
+            const onMove = (ev: MouseEvent) => {
                 if (!active) return;
                 if (raf) cancelAnimationFrame(raf);
                 raf = requestAnimationFrame(() => {
@@ -76,7 +111,13 @@ class SplitResizer {
 // ─── SplitPane ────────────────────────────────────────────────────────────────
 
 class SplitPane {
-    constructor(paneIndex) {
+    paneIndex: number;
+    tabs: Map<string, AbaDoPainel>;
+    activeFile: string | null;
+    previewTab: string | null;
+    element: HTMLElement;
+
+    constructor(paneIndex: number) {
         this.paneIndex  = paneIndex;
         this.tabs       = new Map(); // filePath → { editor, editorDiv }
         this.activeFile = null;
@@ -91,7 +132,7 @@ class SplitPane {
     _buildDOM() {
         const pane = document.createElement('div');
         pane.className = 'split-pane';
-        pane.dataset.paneIndex = this.paneIndex;
+        pane.dataset.paneIndex = String(this.paneIndex);
 
         const tabsBar = document.createElement('div');
         tabsBar.className = 'split-pane-tabs';
@@ -117,11 +158,11 @@ class SplitPane {
         pane.addEventListener('dragover', (e) => {
             if (!SplitEditorManager._dragActive) return;
             e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
             pane.classList.add('split-pane-drop-target');
         });
         pane.addEventListener('dragleave', (e) => {
-            if (!pane.contains(e.relatedTarget)) {
+            if (!pane.contains(e.relatedTarget as Node | null)) {
                 pane.classList.remove('split-pane-drop-target');
             }
         });
@@ -130,14 +171,14 @@ class SplitPane {
             if (!SplitEditorManager._dragActive) return;
             e.preventDefault();
             e.stopPropagation();
-            const filePath = e.dataTransfer.getData('application/x-aurora-tab-path');
+            const filePath = e.dataTransfer?.getData('application/x-aurora-tab-path') ?? '';
             SplitEditorManager.moveFileToPane(filePath, this.paneIndex);
         });
 
         return pane;
     }
 
-    async openFile(filePath, content, options = {}) {
+    async openFile(filePath: string, content: string, options: OpcoesDaAba = {}) {
         const isPreview = options.preview === true;
 
         if (this.tabs.has(filePath)) {
@@ -159,7 +200,7 @@ class SplitPane {
             await this._closePreviewSilently(this.previewTab);
         }
 
-        const editorArea = this.element.querySelector('.split-pane-editor-area');
+        const editorArea = this.element.querySelector('.split-pane-editor-area') as HTMLElement;
 
         const editorDiv = document.createElement('div');
         editorDiv.className = 'split-editor-instance';
@@ -279,19 +320,19 @@ class SplitPane {
      * on an unknown key), and createSplit refuses to split it (the stub has no
      * getValue). Markdown live-syncs to the source model while it stays open.
      */
-    openRenderedPreview(key, opts) {
+    openRenderedPreview(key: string, opts: OpcoesDaPrevia) {
         const sourcePath = opts.sourcePath;
         const kind = opts.kind;
         const content = opts.content;
         if (this.tabs.has(key)) { this._activateFile(key); return; }
 
-        const editorArea = this.element.querySelector('.split-pane-editor-area');
+        const editorArea = this.element.querySelector('.split-pane-editor-area') as HTMLElement;
         const div = document.createElement('div');
         div.className = 'split-editor-instance md-preview';
         div.style.cssText = 'position:absolute;top:0;left:0;right:0;bottom:0;display:none;overflow:auto;';
 
         let previewId = opts.previewId || null;
-        let sub = null;
+        let sub: Monaco.IDisposable | null = null;
 
         if (kind === 'html') {
             const iframe = document.createElement('iframe');
@@ -301,7 +342,7 @@ class SplitPane {
             // <script> every Plotly/Bokeh export needs, the pane just went white.
             // A real scheme carries its own policy, resolves the page's relative
             // paths, and keeps it cross-origin to the renderer.
-            iframe.src = opts.previewUrl;
+            iframe.src = opts.previewUrl as string;
             // allow-same-origin refers to aurora-preview://<id> here, not to the
             // app's origin, so the page still reaches its own sibling files while
             // staying locked out of the real DOM.
@@ -309,7 +350,7 @@ class SplitPane {
             div.appendChild(iframe);
         } else {
             div.classList.add('md-preview-doc');
-            const paint = (md) => {
+            const paint = (md: string) => {
                 div.innerHTML = renderMarkdown(md || '');
                 try { highlightCodeBlocks(div); } catch (_) { /* best-effort */ }
                 try { linkifyFileRefs(div); } catch (_) { /* best-effort */ }
@@ -318,7 +359,7 @@ class SplitPane {
             // Live re-render while the source buffer is open (shared model).
             const model = window.SharedModelRegistry?.getModel?.(sourcePath);
             if (model && typeof model.onDidChangeContent === 'function') {
-                let raf = null;
+                let raf: number | null = null;
                 sub = model.onDidChangeContent(() => {
                     if (raf) cancelAnimationFrame(raf);
                     raf = requestAnimationFrame(() => paint(model.getValue()));
@@ -337,12 +378,12 @@ class SplitPane {
         // ainda erraria em tabela, bloco de codigo e imagem, onde uma linha do
         // fonte vira muita ou pouca altura. Proporcional acerta o suficiente e
         // nao mente sobre precisao.
-        let sincronia = null;
+        let sincronia: Monaco.IDisposable | null = null;
         if (kind !== 'html') {
             const fonte = () => window.EditorManager?.getEditorForFile?.(sourcePath) || null;
             // Quem esta mexendo agora. Sem isto, um lado move o outro, que
             // dispara o evento de volta, e os dois entram em cabo de guerra.
-            let mexendo = null;
+            let mexendo: 'codigo' | 'texto' | null = null;
             const solta = () => { mexendo = null; };
 
             const doCodigoParaOTexto = () => {
@@ -411,11 +452,11 @@ class SplitPane {
 
         // Friendlier tab: source basename + magnifier icon, and NOT draggable
         // (a synthetic preview key has no meaning in another pane).
-        const tabEl = this.element.querySelector(`.split-tab[data-path="${CSS.escape(key)}"]`);
+        const tabEl = this.element.querySelector<HTMLElement>(`.split-tab[data-path="${CSS.escape(key)}"]`);
         if (tabEl) {
             const base = sourcePath.split(/[\\/]/).pop();
             const nameEl = tabEl.querySelector('.tab-name');
-            if (nameEl) nameEl.textContent = base;
+            if (nameEl) nameEl.textContent = base ?? null;
             const iconEl = tabEl.querySelector('i');
             if (iconEl) iconEl.className = 'ph ph-magnifying-glass';
             tabEl.title = 'Preview — ' + sourcePath;
@@ -426,7 +467,7 @@ class SplitPane {
     }
 
     /** Strip the italic from a preview tab in this pane (no-op otherwise). */
-    promotePreviewToPermanent(filePath) {
+    promotePreviewToPermanent(filePath: string) {
         if (this.previewTab !== filePath) return;
         this.previewTab = null;
         const tabEl = this.element.querySelector(
@@ -440,7 +481,7 @@ class SplitPane {
      * (the content listener promotes on first edit), so we skip the
      * save/cancel dialog that _closeFile would otherwise show.
      */
-    async _closePreviewSilently(filePath) {
+    async _closePreviewSilently(filePath: string) {
         const info = this.tabs.get(filePath);
         if (!info) { this.previewTab = null; return; }
         try { info.editor.dispose(); } catch (_) { /* model is shared */ }
@@ -459,8 +500,8 @@ class SplitPane {
         this.previewTab = null;
     }
 
-    _addTabElement(filePath, options = {}) {
-        const tabsBar  = this.element.querySelector('.split-pane-tabs');
+    _addTabElement(filePath: string, options: OpcoesDaAba = {}) {
+        const tabsBar  = this.element.querySelector('.split-pane-tabs') as HTMLElement;
         const fileName = TabManager.getDisplayName?.(filePath) ?? filePath.split(/[\\/]/).pop();
         const iconClass = TabManager.getFileIcon?.(fileName) ?? 'ph ph-file';
 
@@ -479,18 +520,18 @@ class SplitPane {
         // tab stays italic until the user double-clicks it or starts
         // editing the buffer.
         tab.addEventListener('click', (e) => {
-            if (!e.target.classList.contains('close-tab')) {
+            if (!(e.target as Element).classList.contains('close-tab')) {
                 SplitEditorManager.setFocus(this.paneIndex);
                 this._activateFile(filePath);
             }
         });
         // Double click promotes the preview to permanent (pin).
         tab.addEventListener('dblclick', (e) => {
-            if (e.target.classList.contains('close-tab')) return;
+            if ((e.target as Element).classList.contains('close-tab')) return;
             this.promotePreviewToPermanent(filePath);
             this._activateFile(filePath);
         });
-        tab.querySelector('.close-tab').addEventListener('click', (e) => {
+        (tab.querySelector('.close-tab') as HTMLElement).addEventListener('click', (e) => {
             e.stopPropagation();
             // Fire-and-forget, _closeFile is async because of the
             // unsaved-changes prompt on the file's last instance.
@@ -518,10 +559,12 @@ class SplitPane {
         // targets know it's one of ours and where it came from.
         tab.draggable = true;
         tab.addEventListener('dragstart', (e) => {
-            e.dataTransfer.effectAllowed = 'move';
-            // Custom MIME, see tab_drag.js for rationale (avoids Monaco
-            // pasting the file path on drop into the editor area).
-            e.dataTransfer.setData('application/x-aurora-tab-path', filePath);
+            if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = 'move';
+                // Custom MIME, see tab_drag.ts for rationale (avoids Monaco
+                // pasting the file path on drop into the editor area).
+                e.dataTransfer.setData('application/x-aurora-tab-path', filePath);
+            }
             SplitEditorManager._dragActive = true;
             SplitEditorManager._dragSourcePane = this.paneIndex;
         });
@@ -533,10 +576,10 @@ class SplitPane {
         tabsBar.appendChild(tab);
     }
 
-    _activateFile(filePath) {
+    _activateFile(filePath: string) {
         this.activeFile = filePath;
 
-        this.element.querySelectorAll('.split-tab').forEach(t => {
+        this.element.querySelectorAll<HTMLElement>('.split-tab').forEach(t => {
             t.classList.toggle('active', t.dataset.path === filePath);
         });
 
@@ -561,7 +604,7 @@ class SplitPane {
         }
     }
 
-    async _closeFile(filePath) {
+    async _closeFile(filePath: string) {
         const info = this.tabs.get(filePath);
         if (!info) return;
 
@@ -623,7 +666,7 @@ class SplitPane {
             return;
         }
 
-        const lastPath = Array.from(this.tabs.keys()).pop();
+        const lastPath = Array.from(this.tabs.keys()).pop() as string;
         this._activateFile(lastPath);
     }
 
@@ -635,11 +678,11 @@ class SplitPane {
      * abrir um .hpp por um painel dividido o deixava em texto puro tambem no
      * editor principal, ate o modelo morrer.
      */
-    _langFromPath(filePath) {
+    _langFromPath(filePath: string) {
         return languageFromPath(filePath);
     }
 
-    setDimmed(dimmed) {
+    setDimmed(dimmed: boolean) {
         this.element.classList.toggle('split-pane-dimmed', dimmed);
     }
 
@@ -656,72 +699,73 @@ class SplitPane {
 // ─── SplitEditorManager ───────────────────────────────────────────────────────
 
 const SplitEditorManager = {
-    /** @type {SplitPane[]} */
-    panes: [],
-    /** @type {SplitResizer[]} */
-    resizers: [],
+    panes: [] as SplitPane[],
+
+    resizers: [] as SplitResizer[],
     focusedPane: 0,
-    wrapper: null,
-    mainShell: null,
+    wrapper: null as HTMLElement | null,
+    mainShell: null as HTMLElement | null,
     // The split control floats inside the focused pane's editor area rather
     // than living in the top toolbar, one shared button, re-parented to
     // whichever instance currently has focus. Created lazily by _updateButton.
-    splitFloatBtn: null,
+    splitFloatBtn: null as HTMLButtonElement | null,
     // The markdown/HTML preview (magnifier) button, same floating pattern as
     // splitFloatBtn, parked in the focused pane, shown only for .md/.html.
-    lupaBtn: null,
+    lupaBtn: null as HTMLButtonElement | null,
     // A varinha de formatar, mesmo padrão flutuante, à esquerda do split.
     // Ela e a lupa nunca aparecem juntas (uma é para código, a outra para
     // markdown e HTML), então dividem a mesma vaga ao lado do split.
-    formatBtn: null,
+    formatBtn: null as HTMLButtonElement | null,
     // Cross-pane tab drag state. Set at dragstart (by main tab_drag.js and by
     // split tabs here), read by pane drop targets so they only accept Aurora's
     // own tab drags and know which pane the tab came from (for move semantics).
     _dragActive: false,
-    _dragSourcePane: null,
+    _dragSourcePane: null as number | null,
 
     initialize() {
         const editorContainer = document.querySelector('.editor-container');
         if (!editorContainer) return;
 
         // Build wrapper
-        this.wrapper = document.createElement('div');
-        this.wrapper.className = 'split-editor-wrapper';
+        const wrapper = document.createElement('div');
+        wrapper.className = 'split-editor-wrapper';
+        this.wrapper = wrapper;
 
         // Wrap existing editor container in main-pane shell
-        this.mainShell = document.createElement('div');
-        this.mainShell.className = 'split-pane split-pane-main';
-        this.mainShell.dataset.paneIndex = '0';
+        const mainShell = document.createElement('div');
+        mainShell.className = 'split-pane split-pane-main';
+        this.mainShell = mainShell;
+        mainShell.dataset.paneIndex = '0';
 
         const dimOverlay = document.createElement('div');
         dimOverlay.className = 'split-pane-dim';
 
-        editorContainer.parentNode.insertBefore(this.wrapper, editorContainer);
-        this.wrapper.appendChild(this.mainShell);
-        this.mainShell.appendChild(editorContainer);
-        this.mainShell.appendChild(dimOverlay);
+        (editorContainer.parentNode as Node).insertBefore(wrapper, editorContainer);
+        wrapper.appendChild(mainShell);
+        mainShell.appendChild(editorContainer);
+        mainShell.appendChild(dimOverlay);
 
-        this.mainShell.addEventListener('mousedown', () => this.setFocus(0));
+        mainShell.addEventListener('mousedown', () => this.setFocus(0));
 
         // Main pane accepts tabs dragged from a split: dropping here moves the
         // file back into the main pane. Mirror of the per-split drop target.
-        this.mainShell.addEventListener('dragover', (e) => {
+        mainShell.addEventListener('dragover', (e) => {
             if (!this._dragActive || this._dragSourcePane === 0) return;
             e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-            this.mainShell.classList.add('split-pane-drop-target');
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+            mainShell.classList.add('split-pane-drop-target');
         });
-        this.mainShell.addEventListener('dragleave', (e) => {
-            if (!this.mainShell.contains(e.relatedTarget)) {
-                this.mainShell.classList.remove('split-pane-drop-target');
+        mainShell.addEventListener('dragleave', (e) => {
+            if (!mainShell.contains(e.relatedTarget as Node | null)) {
+                mainShell.classList.remove('split-pane-drop-target');
             }
         });
-        this.mainShell.addEventListener('drop', (e) => {
-            this.mainShell.classList.remove('split-pane-drop-target');
+        mainShell.addEventListener('drop', (e) => {
+            mainShell.classList.remove('split-pane-drop-target');
             if (!this._dragActive || this._dragSourcePane === 0) return;
             e.preventDefault();
             e.stopPropagation();
-            const filePath = e.dataTransfer.getData('application/x-aurora-tab-path');
+            const filePath = e.dataTransfer?.getData('application/x-aurora-tab-path') ?? '';
             this.moveFileToPane(filePath, 0);
         });
 
@@ -777,7 +821,7 @@ const SplitEditorManager = {
      * with a split focused opens an italic preview tab in that split,
      * just like a click with the main pane focused does for TabManager.
      */
-    async openInFocusedPane(filePath, content, options = {}) {
+    async openInFocusedPane(filePath: string, content: string, options: OpcoesDaAba = {}) {
         if (this.focusedPane === 0) {
             // Main pane is managed by TabManager, not this.panes (which holds split panes only)
             TabManager.addTab(filePath, content, options);
@@ -797,7 +841,7 @@ const SplitEditorManager = {
      * never disposed mid-move, and closeFile sees it's not the last instance
      * so it never prompts.
      */
-    async moveFileToPane(filePath, targetPaneIndex) {
+    async moveFileToPane(filePath: string, targetPaneIndex: number) {
         const source = this._dragSourcePane;
         this._dragActive = false;
         this._dragSourcePane = null;
@@ -825,13 +869,13 @@ const SplitEditorManager = {
     },
 
     /** Live buffer text for an open file, via the shared model (never disk). */
-    _contentFor(filePath) {
+    _contentFor(filePath: string) {
         const model = window.SharedModelRegistry?.getModel?.(filePath);
         return model ? model.getValue() : '';
     },
 
     /** Close a file's view in a specific pane (main or split). */
-    async _removeFromPane(filePath, paneIndex) {
+    async _removeFromPane(filePath: string, paneIndex: number) {
         if (paneIndex === 0) {
             if (TabManager.tabs.has(filePath)) await TabManager.closeTab(filePath);
         } else {
@@ -847,8 +891,8 @@ const SplitEditorManager = {
         // focus. We require an actual Monaco editor, splitting a binary
         // viewer (image/PDF) or a tab whose editor hasn't been instantiated
         // yet would otherwise produce a blank pane.
-        let filePath = null;
-        let editor = null;
+        let filePath: string | null = null;
+        let editor: EditorDaAba | null = null;
 
         if (this.focusedPane === 0) {
             filePath = TabManager.activeTab;
@@ -878,7 +922,7 @@ const SplitEditorManager = {
         this.panes.push(newPane);
 
         // Append the new pane; refreshLayout will (re)build resizers cleanly.
-        this.wrapper.appendChild(newPane.element);
+        this.wrapper?.appendChild(newPane.element);
 
         await newPane.openFile(filePath, content);
         this.refreshLayout();
@@ -886,7 +930,7 @@ const SplitEditorManager = {
         this._updateButton();
     },
 
-    closePane(paneIndex) {
+    closePane(paneIndex: number) {
         const pane = this.panes.find(p => p.paneIndex === paneIndex);
         if (!pane) return;
 
@@ -941,7 +985,7 @@ const SplitEditorManager = {
         this.resizers.forEach(r => r.destroy());
         this.resizers = [];
 
-        const visibleEls = [];
+        const visibleEls: HTMLElement[] = [];
         if (this.mainShell.style.display !== 'none') visibleEls.push(this.mainShell);
         this.panes.forEach(p => {
             if (p.element.style.display !== 'none') visibleEls.push(p.element);
@@ -952,7 +996,7 @@ const SplitEditorManager = {
             const right = visibleEls[i + 1];
             const resizer = new SplitResizer(left, right);
             this.resizers.push(resizer);
-            this.wrapper.insertBefore(resizer.element, right);
+            this.wrapper?.insertBefore(resizer.element, right);
         }
 
         // Welcome overlay: show whenever no pane has any tab open. This
@@ -1013,7 +1057,7 @@ const SplitEditorManager = {
         return TabManager?.tabs?.size > 0;
     },
 
-    setFocus(paneIndex) {
+    setFocus(paneIndex: number) {
         this.focusedPane = paneIndex;
         this.mainShell?.classList.toggle('split-pane-dimmed', paneIndex !== 0);
         this.panes.forEach(p => p.setDimmed(p.paneIndex !== paneIndex));
@@ -1129,9 +1173,9 @@ const SplitEditorManager = {
      * The preview is a synthetic tab (SplitPane.openRenderedPreview); if one for
      * this source already exists anywhere, just focus it.
      */
-    async openRenderedPreview(sourcePath) {
+    async openRenderedPreview(sourcePath: string | null) {
         if (!sourcePath) return;
-        const ext = sourcePath.split('.').pop().toLowerCase();
+        const ext = (sourcePath.split('.').pop() as string).toLowerCase();
         const kind = (ext === 'html' || ext === 'htm') ? 'html'
             : (ext === 'md' || ext === 'markdown') ? 'markdown' : null;
         if (!kind) return;
@@ -1172,7 +1216,7 @@ const SplitEditorManager = {
         const newIndex = this.panes.reduce((m, p) => Math.max(m, p.paneIndex), 0) + 1;
         const newPane = new SplitPane(newIndex);
         this.panes.push(newPane);
-        this.wrapper.appendChild(newPane.element);
+        this.wrapper?.appendChild(newPane.element);
         newPane.openRenderedPreview(key, { sourcePath, kind, content: content || '', previewUrl, previewId });
         this.refreshLayout();
         this.setFocus(newIndex);
@@ -1221,7 +1265,7 @@ const SplitEditorManager = {
     async formatFocused() {
         const editor = this.getFocusedEditor();
         const action = editor?.getAction?.('editor.action.formatDocument');
-        if (!action) return;
+        if (!editor || !action) return;
         editor.focus();
         try { await action.run(); } catch (e) {
             console.warn('[format] falhou:', e);
@@ -1256,7 +1300,7 @@ const SplitEditorManager = {
         if (!host) { btn.remove(); return; }
         if (btn.parentElement !== host) host.appendChild(btn);
         const file = this.getFocusedFile() || '';
-        const ext = file.split('.').pop().toLowerCase();
+        const ext = (file.split('.').pop() as string).toLowerCase();
         const isHtml = ext === 'html' || ext === 'htm';
         const previewable = isHtml || ext === 'md' || ext === 'markdown';
         btn.classList.toggle('hidden', !previewable);

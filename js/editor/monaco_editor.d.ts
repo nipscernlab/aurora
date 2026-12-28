@@ -10,6 +10,8 @@
 import type * as Monaco from 'monaco-editor';
 
 export const EditorManager: {
+  /** O tema do Monaco em uso. */
+  currentTheme?: string;
   /** O editor em foco, se houver um. */
   activeEditor?: Monaco.editor.IStandaloneCodeEditor | null;
   /** O editor que mostra `filePath`, se houver um aberto. */

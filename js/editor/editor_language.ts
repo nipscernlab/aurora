@@ -8,7 +8,7 @@
  *     e o editor principal;
  *   - `POR_EXTENSAO`, no js/editor/empty_placeholder.js, que escolhe o
  *     marcador de comentario da dica de arquivo vazio;
- *   - `_langFromPath`, no js/editor/split_editor.js, que e o painel dividido.
+ *   - `_langFromPath`, no js/editor/split_editor.ts, que e o painel dividido.
  *
  * As duas primeiras eram identicas, com 25 extensoes, e a do painel dividido
  * JA TINHA DIVERGIDO: 20 extensoes, faltando `jsx`, `tsx`, `cc`, `cxx`,

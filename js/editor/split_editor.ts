@@ -14,6 +14,7 @@ import { attachAiSelectionWidget } from './ai_selection_widget.js';
 import { installEmptyPlaceholder } from './empty_placeholder.js';
 import { renderMarkdown, highlightCodeBlocks, linkifyFileRefs } from '../ai/chat_render.js';
 import { languageFromPath } from './editor_language.js';
+import { escaparHtml } from '../ui/escapar_html.js';
 import type * as Monaco from 'monaco-editor';
 
 // O loader do Monaco publica `monaco` como global; quando este modulo cria um
@@ -511,8 +512,8 @@ class SplitPane {
         tab.dataset.path = filePath;
         tab.title = filePath;
         tab.innerHTML = `
-            <i class="${iconClass}"></i>
-            <span class="tab-name">${fileName}</span>
+            <i class="${escaparHtml(iconClass)}"></i>
+            <span class="tab-name">${escaparHtml(fileName)}</span>
             <button class="close-tab">×</button>
         `;
 

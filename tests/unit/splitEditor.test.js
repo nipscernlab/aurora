@@ -95,6 +95,17 @@ afterEach(() => {
 });
 
 describe('a aba do painel dividido', () => {
+  it('mostra o nome do arquivo como texto, nunca como HTML (#276)', async () => {
+    const nome = 'x<img src=q onerror=alert(1)>&\'".v';
+    f.tm.getDisplayName = () => nome;
+    f.tm.getFileIcon = () => 'ph"><b>solto</b>';
+    await dividir();
+    expect(aba().querySelector('.tab-name').textContent).toBe(nome);
+    expect(aba().querySelector('img')).toBeNull();
+    expect(aba().querySelector('b')).toBeNull();
+    expect(aba().querySelector('i').className).toBe('ph"><b>solto</b>');
+  });
+
   it('sem os ajudantes do TabManager, usa o fim do caminho e o icone comum', async () => {
     await dividir('C:\\p\\soma.v');
     expect(aba().querySelector('.tab-name').textContent).toBe('soma.v');

@@ -1,0 +1,37 @@
+name: Dependency review
+
+# Barra o pull request que traz uma dependencia com vulnerabilidade conhecida,
+# antes de ela chegar ao main. O Dependabot avisa depois: ele le o que ja esta
+# no main (diretrizes, principio 8 e secao 9; #276).
+#
+# A acao compara o package-lock.json da base com o do pull request e so olha o
+# que mudou. Alerta novo sobre dependencia que ja estava no main continua com o
+# Dependabot, e nao reprova o pull request de quem nao a trouxe.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Review the dependencies this pull request changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          # Qualquer gravidade: o principio 8 nao abre faixa.
+          fail-on-severity: low
+          # O padrao da acao e so `runtime`. As ferramentas de desenvolvimento
+          # montam e assinam o instalador, entao contam tambem.
+          fail-on-scopes: runtime, development, unknown
+          show-patched-versions: true
+          # As diretrizes nao trazem lista de licencas para conferir aqui.
+          license-check: false

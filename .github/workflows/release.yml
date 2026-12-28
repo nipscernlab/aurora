@@ -239,8 +239,8 @@ jobs:
         # binary lands, so renaming one cannot desynchronise this again.
         run: node scripts/verify-toolchain-sentinels.mts
 
-      # The toolchain is on disk at this point and nowhere else in CI, so this
-      # is the one opportunity to prove it actually works before we ship it.
+      # The release pull request already ran this in ci.yml, but the bundle that
+      # ships is the one downloaded here, so it is proved again.
       # Compiles a real C± processor, elaborates it, simulates it, and decodes
       # the dump, using the same argument builders the app calls. A release
       # whose compiler pipeline is broken must never reach a lab machine.

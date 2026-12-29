@@ -3,7 +3,7 @@
   "productName": "SAPHO",
   "description": "Scalable-Architecture Processor for Hardware Optimization",
   "author": "NIPS-CERN",
-  "version": "7.1.1",
+  "version": "7.1.2",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",

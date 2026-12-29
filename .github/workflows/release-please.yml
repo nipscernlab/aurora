@@ -49,7 +49,7 @@ jobs:
   # Isto existe porque o gatilho `release: published` do release.yml nunca
   # dispara para uma Release criada pelo GITHUB_TOKEN, que e o caso aqui. Chamar
   # o workflow diretamente e o caminho que nao depende de um PAT novo: `secrets:
-  # inherit` passa o SAPHO_RELEASE_TOKEN adiante, que e o que publica no repo de
+  # inherit` passa a chave do App adiante, que e o que publica no repo de
   # distribuicao.
   build:
     needs: release-please

@@ -24,6 +24,9 @@ vi.mock('../../js/ui/dialog_manager.js', () => ({
     showDialog: async (opcoes) => { dialogo.chamadas.push(opcoes); return dialogo.resposta; },
 }));
 
+const cartao = vi.hoisted(() => vi.fn());
+vi.mock('../../js/ui/notification.js', () => ({ showCardNotification: cartao }));
+
 import { tabWatchers } from '../../js/tabs/tab_watchers.js';
 
 const A = 'C:/p/a.v';
@@ -376,14 +379,38 @@ describe('updateTabWithExternalContent', () => {
 });
 
 describe('conflito', () => {
-    it('o dialogo oferece as tres saidas, e Esc fica com a versao do editor', async () => {
+    it('o dialogo oferece as tres saidas, nao fecha por fora, e Esc nao escolhe nenhuma', async () => {
         const t = abas();
         window.t = (k, p) => (p ? `${k}:${p.name}` : k);
-        expect(await t.showFileConflictDialog('C:\\p\\a.v')).toBe('keep-editor');
+        expect(await t.showFileConflictDialog('C:\\p\\a.v')).toBe('undecided');
+        expect(dialogo.chamadas[0].fecharPorFora).toBe(false);
         expect(dialogo.chamadas[0].message).toBe('dialog.fileConflict.message:a.v');
         expect(dialogo.chamadas[0].buttons.map((b) => b.action)).toEqual(['keep-editor', 'use-disk', 'save-and-reload']);
         dialogo.resposta = 'use-disk';
         expect(await t.showFileConflictDialog(A)).toBe('use-disk');
+    });
+
+    // #307: fechar sem escolher gravava a versao do editor por cima do disco.
+    it('Esc nao grava nem troca o texto: as duas versoes ficam, e um aviso diz isso', async () => {
+        const t = abas();
+        window.t = (k, p) => (p ? `${k}:${p.name}` : k);
+        const e = editor('meu');
+        editores.porArquivo.set(A, e);
+        t.tabs.set(A, 'velho');
+        t.unsavedChanges.add(A);
+        api.getFileStats = async () => ({ mtime: 9000 });
+        api.readFile = async () => 'novo';
+        cartao.mockClear();
+
+        await t.handleExternalFileChange(A);
+
+        expect(dialogo.chamadas).toHaveLength(1);
+        expect(t.saveFile).not.toHaveBeenCalled();
+        expect(t.markFileAsSaved).not.toHaveBeenCalled();
+        expect(e.texto).toBe('meu');
+        expect(t.unsavedChanges.has(A)).toBe(true);
+        expect(cartao).toHaveBeenCalledWith('dialog.fileConflict.undecided:a.v', 'warning', 6000);
+        expect(t.externalChangeQueue.size).toBe(0);
     });
 
     it('cada decisao', async () => {

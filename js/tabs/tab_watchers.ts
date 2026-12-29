@@ -16,6 +16,7 @@
 import { electronAPI } from '../app/electron_api.js';
 import { EditorManager } from '../editor/monaco_editor.js';
 import { showDialog } from '../ui/dialog_manager.js';
+import { showCardNotification } from '../ui/notification.js';
 import type * as Monaco from 'monaco-editor';
 
 type Editor = Monaco.editor.IStandaloneCodeEditor;
@@ -317,15 +318,17 @@ export const tabWatchers: VigiaDasAbas & ThisType<AnfitriaoDoVigia & VigiaDasAba
             title: tr('dialog.fileConflict.title'),
             message: tr('dialog.fileConflict.message', { name: fileName }),
             variant: 'warning',
+            // Um clique sem querer fora do dialogo nao responde (#307).
+            fecharPorFora: false,
             buttons: [
                 { label: tr('dialog.fileConflict.keepEditor'),    action: 'keep-editor',     type: 'cancel'    },
                 { label: tr('dialog.fileConflict.useDisk'),       action: 'use-disk',        type: 'dont-save' },
                 { label: tr('dialog.fileConflict.saveAndReload'), action: 'save-and-reload', type: 'save'      },
             ],
         });
-        // showDialog resolves to 'cancel' on Esc, map that to keep-editor
-        // since that's the safest default (no overwrite of user's work).
-        return action === 'cancel' ? 'keep-editor' : action;
+        // Esc e fechar sem escolher. 'keep-editor' grava por cima do disco, e
+        // por isso nao serve de resposta para quem nao respondeu (#307).
+        return action === 'cancel' ? 'undecided' : action;
     },
 
     async handleConflictResolution(filePath, resolution, diskContent /*, editorContent */) {
@@ -336,6 +339,16 @@ export const tabWatchers: VigiaDasAbas & ThisType<AnfitriaoDoVigia & VigiaDasAba
             case 'keep-editor':
                 await this.saveFile(filePath);
                 this.showExternalChangeNotification(filePath, 'kept-editor');
+                break;
+
+            // As duas versoes ficam: a do disco intacta e a do editor ainda
+            // nao salva. O aviso diz o que o proximo salvar faz, porque a
+            // pergunta so volta se o arquivo mudar de novo no disco.
+            case 'undecided':
+                showCardNotification(
+                    tr('dialog.fileConflict.undecided', { name: filePath.split(/[\\/]/).pop() }),
+                    'warning', 6000,
+                );
                 break;
 
             case 'use-disk':

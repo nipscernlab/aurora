@@ -550,7 +550,8 @@
       "message": "The file \"<strong>{{name}}</strong>\" has been modified outside the editor and you have unsaved changes here. What would you like to do?",
       "keepEditor": "Keep Editor Version",
       "useDisk": "Use Disk Version",
-      "saveAndReload": "Save & Reload"
+      "saveAndReload": "Save & Reload",
+      "undecided": "\"{{name}}\" was not changed on disk, and your edits are still unsaved. Saving or compiling will replace the disk version."
     },
     "overwriteFile": {
       "title": "Overwrite File",

@@ -285,4 +285,36 @@ describe('Aurora E2E — edit flow', () => {
     expect(value).toBeTruthy();
     expect(value).toContain(marker);
   });
+
+  // #307: um clique fora do dialogo o fechava, e a versao do editor era
+  // gravada por cima da que outro programa tinha acabado de escrever. Usa o
+  // counter.v que o teste acima deixou aberto e com edicao nao salva.
+  it('an external change is never overwritten without a choice', async () => {
+    const external = '// written by another program\nmodule counter; endmodule\n';
+    fs.writeFileSync(fixture.counterPath, external);
+
+    const dialog = window.locator('.confirm-modal.show');
+    await dialog.waitFor({ state: 'visible', timeout: 20_000 });
+
+    // The corner of the overlay is outside the dialog card.
+    await dialog.click({ position: { x: 5, y: 5 } });
+    await window.waitForTimeout(500);
+    expect(await dialog.isVisible()).toBe(true);
+    expect(fs.readFileSync(fixture.counterPath, 'utf8')).toBe(external);
+
+    await window.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached', timeout: 5_000 });
+    await window.waitForTimeout(500);
+    expect(fs.readFileSync(fixture.counterPath, 'utf8')).toBe(external);
+
+    const buffer = await window.evaluate(() => {
+      const filePath = document.querySelector('.tab.active[data-path]')?.getAttribute('data-path');
+      return {
+        text: window.SharedModelRegistry.getModel(filePath).getValue(),
+        dirty: window.SharedModelRegistry.isDirty(filePath),
+      };
+    });
+    expect(buffer.text).toContain('// e2e-marker-');
+    expect(buffer.dirty).toBe(true);
+  });
 });

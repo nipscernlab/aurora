@@ -550,7 +550,8 @@
       "message": "O arquivo \"<strong>{{name}}</strong>\" foi modificado fora do editor e você tem alterações não salvas aqui. O que deseja fazer?",
       "keepEditor": "Manter Versão do Editor",
       "useDisk": "Usar Versão do Disco",
-      "saveAndReload": "Salvar e Recarregar"
+      "saveAndReload": "Salvar e Recarregar",
+      "undecided": "\"{{name}}\" não foi alterado no disco, e as suas alterações continuam sem salvar. Salvar ou compilar substitui a versão do disco."
     },
     "overwriteFile": {
       "title": "Sobrescrever Arquivo",

@@ -56,6 +56,16 @@ describe('renomear e apagar', () => {
     expect(fs.existsSync(P('a.v'))).toBe(false);
   });
 
+  it('o arquivo substituido fica no historico local (#250)', async () => {
+    fs.writeFileSync(P('a.v'), 'novo');
+    fs.writeFileSync(P('b.v'), 'o que estava aqui');
+    await chamar('file:rename', P('a.v'), P('b.v'), { overwrite: true });
+    const historico = req('../../main/ipc/history.js');
+    const { versoes } = historico.listar(projeto, P('b.v'));
+    expect(versoes).toHaveLength(1);
+    expect(historico.ler(projeto, P('b.v'), versoes[0].id)).toMatchObject({ conteudo: 'o que estava aqui' });
+  });
+
   it('origem que nao existe volta como falha, com o codigo do sistema', async () => {
     expect(await chamar('file:rename', P('nada.v'), P('b.v'))).toMatchObject({ success: false, code: 'ENOENT' });
     expect(log.error).toHaveBeenCalled();

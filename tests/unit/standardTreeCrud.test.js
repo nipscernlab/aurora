@@ -927,6 +927,43 @@ describe('renomear', () => {
         await crud._performRename(entrada, P('b.v'));
         expect(showCardNotification.mock.lastCall[0]).toMatch(/^Could not rename: a API respondeu sem dizer o erro/);
     });
+
+    // O rename_file da Aurora Intelligence (#250): copiava e apagava por conta
+    // propria, por cima do destino, sem o .spf nem as abas.
+    it('por caminho: o mesmo renomear, com o .spf e as abas, e o motivo para quem chamou', async () => {
+        spf.cfg = { topLevelFile: P('a.v'), unclassifiedFiles: [{ name: 'a.v', path: P('a.v') }] };
+        TabManager.tabs = new Map([[P('a.v'), {}]]);
+        expect(await crud.renomearCaminho(P('a.v'), P('b.v'))).toEqual({ ok: true });
+        expect(api.renamePath).toHaveBeenCalledWith(P('a.v'), P('b.v'));
+        expect(spf.cfg.topLevelFile).toBe(P('b.v'));
+        expect(spf.cfg.unclassifiedFiles[0]).toMatchObject({ name: 'b.v', path: P('b.v') });
+        expect([...TabManager.tabs.keys()]).toEqual([P('b.v')]);
+
+        TabManager.unsavedChanges = new Set([P('b.v')]);
+        respostas = ['cancel'];
+        expect(await crud.renomearCaminho(P('b.v'), P('c.v'))).toEqual({ ok: false, error: 'the user cancelled the rename' });
+        respostas = ['go'];
+        TabManager.saveFile.mockResolvedValueOnce(false);
+        expect((await crud.renomearCaminho(P('b.v'), P('c.v'))).error).toMatch(/^could not save/);
+        TabManager.unsavedChanges.clear();
+        api.renamePath.mockResolvedValueOnce({ success: false, code: 'EEXIST' });
+        respostas = ['cancel'];
+        expect((await crud.renomearCaminho(P('b.v'), P('c.v'))).error).toMatch(/already exists and the user chose not to replace/);
+        api.renamePath.mockResolvedValueOnce({ success: false, error: 'travado' });
+        expect((await crud.renomearCaminho(P('b.v'), P('c.v'))).error).toBe('rename failed: travado');
+    });
+
+    it('por caminho: recusa o mesmo nome, pasta de processador e destino que e pasta', async () => {
+        spf.cfg = { processors: [{ name: 'proc' }] };
+        const pastas = new Set([P('proc'), P('rtl')].map((p) => p.toLowerCase()));
+        api.getFileStats = vi.fn(async (p) => ({ isDirectory: pastas.has(p.toLowerCase()) }));
+        expect((await crud.renomearCaminho(P('a.v'), 'C:/p/a.v')).error).toBe('fromPath and toPath are the same');
+        expect((await crud.renomearCaminho(P('proc'), P('outro'))).error).toMatch(/use rename_processor/);
+        expect((await crud.renomearCaminho(P('a.v'), P('rtl'))).error).toMatch(/is an existing folder/);
+        expect(api.renamePath).not.toHaveBeenCalled();
+        // So a caixa: o destino "existente" e a propria pasta.
+        expect(await crud.renomearCaminho(P('rtl'), P('RTL'))).toEqual({ ok: true });
+    });
 });
 
 // ────────────────────────────────────────────────────────────────── apagar

@@ -30,6 +30,7 @@ function papelPedido(papel: unknown): PapelDeEntrada {
   return papel === 'synthesizable' || papel === 'testbench' ? papel : 'unclassified';
 }
 import { atualizarArvore } from './abas_e_arvore.js';
+import { standardTreeCrud } from '../tree/standard_tree_crud.js';
 import { acharArquivoNoProjeto } from './arvore_do_projeto.js';
 import { activeEditor, magicWandReveal } from './editor_ativo.js';
 
@@ -178,7 +179,11 @@ export const arquivosDoProjeto = {
     } catch (e) { return err((e as Error | null)?.message || 'deleteFile failed'); }
   },
 
-  /** Rename/move a file (copy to the new path, drop the old one). */
+  /**
+   * Rename/move a file or folder, through the same path as the file tree
+   * (standard_tree_crud.ts): the user is asked before unsaved tabs are saved
+   * and before a file is replaced, open tabs follow, and so does the .spf.
+   */
   async renameFile(de: string | null | undefined, para: string | null | undefined) {
     if (!de || !para) return err('fromPath and toPath required');
     const root = ProjectStore.getProjectPath();
@@ -189,8 +194,8 @@ export const arquivosDoProjeto = {
     const fromPath = origem.caminho;
     const toPath = destino.caminho;
     try {
-      await electronAPI.copyFile(fromPath, toPath);
-      await electronAPI.deleteFileOrDirectory(fromPath);
+      const fim = await standardTreeCrud.renomearCaminho(fromPath, toPath);
+      if (!fim.ok) return err(fim.error);
       await atualizarArvore();
       emit('project:file-renamed', { fromPath, toPath });
       return ok({ fromPath, toPath });
@@ -315,43 +320,9 @@ export const arquivosDoProjeto = {
     }
   },
 
-  /** Rename an imported file on disk and update its SPF entry. */
+  /** Rename an imported file on disk; its SPF entry follows, as in renameFile. */
   async renameImportedFile({ fromPath, toPath }: { fromPath?: string; toPath?: string } = {}) {
-    if (!fromPath || !toPath) return err('fromPath and toPath required');
-    const spfPath = ProjectStore.getSpfPath();
-    if (!spfPath) return err('No project open');
-    const root = ProjectStore.getProjectPath();
-    const origem = caminhoNoProjeto(fromPath, root);
-    if (!origem.ok) return err(origem.erro);
-    const destino = caminhoNoProjeto(toPath, root);
-    if (!destino.ok) return err(destino.erro);
-    fromPath = origem.caminho;
-    toPath = destino.caminho;
-    try {
-      const fromNorm = fromPath.replace(/\\/g, '/').toLowerCase();
-      // Copy + delete (matches renameFile above, true rename can fail
-      // across drives on Windows).
-      await electronAPI.copyFile(fromPath, toPath);
-      await electronAPI.deleteFileOrDirectory(fromPath);
-      const newName = toPath.split(/[\\/]/).pop();
-      await SpfStore.update(spfPath, (cfg) => {
-        for (const key of LISTAS_DE_ARQUIVOS) {
-          const arr = Array.isArray(cfg[key]) ? cfg[key] : [];
-          for (const f of arr) {
-            if ((f.path || '').replace(/\\/g, '/').toLowerCase() === fromNorm) {
-              f.path = toPath;
-              f.name = newName;
-            }
-          }
-          cfg[key] = arr;
-        }
-      });
-      await atualizarArvore();
-      emit('project:file-renamed', { fromPath, toPath });
-      return ok({ fromPath, toPath });
-    } catch (e) {
-      return err((e as Error | null)?.message || 'renameImportedFile failed');
-    }
+    return arquivosDoProjeto.renameFile(fromPath, toPath);
   },
 
   /**

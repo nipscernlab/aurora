@@ -380,6 +380,9 @@ function register() {
           return { success: false, code: 'EEXIST', error: 'Destination already exists' };
         } catch { /* destination free — proceed */ }
       }
+      // O que estava no destino vai para o historico local antes de ser
+      // substituido, como no apagar: e a unica copia dele (#250).
+      if (overwrite) historico.antesDeApagar(projetoDaJanela(event), newPath);
       // fse.move: rename when possible, copy+delete across devices (EXDEV).
       await fse.move(oldPath, newPath, { overwrite });
       return { success: true, path: newPath };

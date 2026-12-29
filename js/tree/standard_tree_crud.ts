@@ -88,6 +88,9 @@ interface PedidoDeDialogo {
     buttons?: Array<{ label?: string; action: string; type?: string }>;
 }
 
+/** Como terminou um renomear. `error` e o motivo, para quem nao esta vendo a tela. */
+export type FimDoRenomear = { ok: true } | { ok: false; error: string };
+
 class StandardTreeCrud {
     /** Seleção, na ordem em que foi feita. Vazia quando nada está marcado. */
     selectedPaths: string[];
@@ -824,7 +827,28 @@ class StandardTreeCrud {
         });
     }
 
-    async _performRename(entry: Entrada, newPath: string): Promise<void> {
+    /**
+     * Renomear pedido por caminho, e nao pela linha da arvore: e o que a
+     * Aurora Intelligence usa. O caminho e o mesmo do F2, com as mesmas
+     * perguntas ao usuario; aqui ficam so as recusas que, na arvore, o campo
+     * de edicao ja faz antes de chegar ao disco.
+     */
+    async renomearCaminho(de: string, para: string): Promise<FimDoRenomear> {
+        if (normSlash(de) === normSlash(para)) return { ok: false, error: 'fromPath and toPath are the same' };
+        const isDir = await this._ehPasta(de);
+        if (isDir && await this._processadorEm(de)) {
+            return { ok: false, error: `"${baseName(de)}" is a processor folder: use rename_processor` };
+        }
+        // Substituir uma pasta apagaria tudo o que esta nela. So trocar a
+        // caixa do nome (Rtl para rtl) acha a propria pasta, e pode.
+        const soMudaCaixa = normSlash(de).toLowerCase() === normSlash(para).toLowerCase();
+        if (!soMudaCaixa && await this._ehPasta(para)) {
+            return { ok: false, error: `"${para}" is an existing folder: toPath must include the new name` };
+        }
+        return this._performRename({ path: de, isDir, name: baseName(de) }, para);
+    }
+
+    async _performRename(entry: Entrada, newPath: string): Promise<FimDoRenomear> {
         const affected = this._affectedTabs(entry.path, entry.isDir);
         const dirty = affected.filter((p) => TabManager.unsavedChanges?.has?.(p));
 
@@ -840,10 +864,10 @@ class StandardTreeCrud {
                     { label: tr('fileTree.crud.saveAndRename', 'Save and Rename'), action: 'go', type: 'primary' },
                 ],
             });
-            if (action !== 'go') return;
+            if (action !== 'go') return { ok: false, error: 'the user cancelled the rename' };
             for (const p of dirty) {
                 const ok = await TabManager.saveFile(p);
-                if (ok === false) return;
+                if (ok === false) return { ok: false, error: `could not save "${p}" before renaming` };
             }
         }
 
@@ -860,7 +884,9 @@ class StandardTreeCrud {
                     { label: tr('fileTree.crud.replace', 'Replace'), action: 'replace', type: 'danger' },
                 ],
             });
-            if (action !== 'replace') return;
+            if (action !== 'replace') {
+                return { ok: false, error: `"${newPath}" already exists and the user chose not to replace it` };
+            }
             res = await electronAPI.renamePath(entry.path, newPath, { overwrite: true });
         }
         if (!res?.success) {
@@ -868,7 +894,7 @@ class StandardTreeCrud {
                 tr('fileTree.crud.errRename', 'Could not rename: {error}', { error: motivoDe(res, '') }),
                 'error', 4000,
             );
-            return;
+            return { ok: false, error: motivoDe(res, 'rename failed') };
         }
 
         await this._migrateOpenTabs(entry.path, newPath, affected);
@@ -882,6 +908,7 @@ class StandardTreeCrud {
         }
         await standardTreeRenderer.render();
         this.select(newPath);
+        return { ok: true };
     }
 
     /** Close-and-reopen every affected tab at its new path (saved first by callers). */

@@ -27,6 +27,9 @@ vi.mock('../../js/tabs/tab_manager.js', () => ({ TabManager: {} }));
 let cfg;
 const SpfStore = { update: vi.fn(async (_p, fn) => { fn(cfg); return cfg; }) };
 vi.mock('../../js/project/spf_store.js', () => ({ SpfStore }));
+// O renomear e o da arvore, com teste em standardTreeCrud.test.js; aqui, so o fio.
+const standardTreeCrud = { renomearCaminho: vi.fn(async () => ({ ok: true })) };
+vi.mock('../../js/tree/standard_tree_crud.js', () => ({ standardTreeCrud }));
 
 let arq;
 let ProjectStore;
@@ -171,8 +174,10 @@ describe('pasta, apagar e renomear', () => {
     const renomeou = vi.fn();
     api.on('project:file-renamed', renomeou);
     expect((await arq.renameFile('C:\\p\\sub\\fundo.v', 'C:\\p\\f.v')).data).toEqual({ fromPath: 'C:\\p\\sub\\fundo.v', toPath: 'C:\\p\\f.v' });
-    expect(disco.get('C:\\p\\f.v')).toBe('module fundo;');
-    expect(renomeou).toHaveBeenCalled();
+    expect(standardTreeCrud.renomearCaminho).toHaveBeenCalledWith('C:\\p\\sub\\fundo.v', 'C:\\p\\f.v');
+    expect(renomeou).toHaveBeenCalledWith({ fromPath: 'C:\\p\\sub\\fundo.v', toPath: 'C:\\p\\f.v' });
+    // #250: copiar e apagar por conta propria sobrescrevia o destino.
+    expect(electronAPI.copyFile).not.toHaveBeenCalled();
   });
 
   it('recusas e falhas', async () => {
@@ -183,9 +188,14 @@ describe('pasta, apagar e renomear', () => {
     expect(msg(await arq.createFolder('d'))).toBe('createFolder failed');
     electronAPI.deleteFileOrDirectory.mockRejectedValueOnce({});
     expect(msg(await arq.deleteFile('a'))).toBe('deleteFile failed');
-    electronAPI.copyFile.mockRejectedValueOnce(new Error('disco cheio'));
+    const renomeou = vi.fn();
+    api.on('project:file-renamed', renomeou);
+    standardTreeCrud.renomearCaminho.mockResolvedValueOnce({ ok: false, error: 'the user cancelled the rename' });
+    expect(msg(await arq.renameFile('a', 'b'))).toBe('the user cancelled the rename');
+    standardTreeCrud.renomearCaminho.mockRejectedValueOnce(new Error('disco cheio'));
     expect(msg(await arq.renameFile('a', 'b'))).toBe('disco cheio');
-    electronAPI.copyFile.mockRejectedValueOnce({});
+    expect(renomeou).not.toHaveBeenCalled();
+    standardTreeCrud.renomearCaminho.mockRejectedValueOnce({});
     expect(msg(await arq.renameFile('a', 'b'))).toBe('renameFile failed');
   });
 });
@@ -229,7 +239,7 @@ describe('as ferramentas de escrita ficam no projeto', () => {
     expect(msg(await arq.renameFile('D:\\fora.v', 'C:\\p\\top2.v'))).toBe('path is outside the open project folder');
     expect(msg(await arq.renameImportedFile({ fromPath: 'C:\\p\\top.v', toPath: 'D:\\fora.v' }))).toBe('path is outside the open project folder');
     expect(msg(await arq.renameImportedFile({ fromPath: 'D:\\fora.v', toPath: 'C:\\p\\x.v' }))).toBe('path is outside the open project folder');
-    expect(electronAPI.copyFile).not.toHaveBeenCalled();
+    expect(standardTreeCrud.renomearCaminho).not.toHaveBeenCalled();
   });
 
   it('tirar do .spf aceita qualquer entrada; apagar do disco, so dentro', async () => {
@@ -306,11 +316,10 @@ describe('importar, tirar e renomear no .spf', () => {
     expect(cfg.synthesizableFiles.map((f) => f.name)).toEqual(['s.v']);
   });
 
-  it('tirar e renomear enxergam tambem os que ainda nao tem papel', async () => {
+  it('tirar enxerga tambem os que ainda nao tem papel', async () => {
     cfg = { unclassifiedFiles: [{ name: 'n.v', path: 'C:/p/n.v' }, { path: 'C:/p/m.v' }] };
     expect((await arq.removeImportedFile({ filePath: 'C:/p/m.v' })).data.removed).toBe(true);
-    await arq.renameImportedFile({ fromPath: 'C:/p/n.v', toPath: 'C:/p/novo.v' });
-    expect(cfg.unclassifiedFiles).toEqual([{ name: 'novo.v', path: 'C:/p/novo.v' }]);
+    expect(cfg.unclassifiedFiles).toEqual([{ name: 'n.v', path: 'C:/p/n.v' }]);
   });
 
   it('tirar do .spf, e opcionalmente do disco', async () => {
@@ -325,13 +334,10 @@ describe('importar, tirar e renomear no .spf', () => {
     expect((await arq.removeImportedFile({ filePath: 'C:\\p\\nada.v' })).data.removed).toBe(false);
   });
 
-  it('renomear no disco e no .spf', async () => {
-    cfg = { synthesizableFiles: [{ name: 'top.v', path: 'C:\\p\\top.v' }, { path: 'C:\\p\\b.v' }] };
+  it('renomear o importado e o mesmo renomear', async () => {
     const r = await arq.renameImportedFile({ fromPath: 'C:\\p\\top.v', toPath: 'C:\\p\\topo.v' });
     expect(r.data).toEqual({ fromPath: 'C:\\p\\top.v', toPath: 'C:\\p\\topo.v' });
-    expect(cfg.synthesizableFiles[0]).toEqual({ name: 'topo.v', path: 'C:\\p\\topo.v' });
-    expect(cfg.testbenchFiles).toEqual([]);
-    expect(disco.get('C:\\p\\topo.v')).toBe('module top;');
+    expect(standardTreeCrud.renomearCaminho).toHaveBeenCalledWith('C:\\p\\top.v', 'C:\\p\\topo.v');
   });
 
   it('as tres recusam sem caminho ou sem projeto, e devolvem a falha', async () => {
@@ -342,8 +348,6 @@ describe('importar, tirar e renomear no .spf', () => {
     expect(msg(await arq.importFile({ filePath: 'C:\\p\\top.v' }))).toBe('importFile failed');
     SpfStore.update.mockRejectedValueOnce({});
     expect(msg(await arq.removeImportedFile({ filePath: 'a' }))).toBe('removeImportedFile failed');
-    electronAPI.copyFile.mockRejectedValueOnce({});
-    expect(msg(await arq.renameImportedFile({ fromPath: 'a', toPath: 'b' }))).toBe('renameImportedFile failed');
     ProjectStore.clearProject();
     for (const r of [
       await arq.importFile({ filePath: 'a' }), await arq.removeImportedFile({ filePath: 'a' }),

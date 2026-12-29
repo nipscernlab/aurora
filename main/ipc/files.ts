@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * File system + dialogs + chokidar watchers.
  *
@@ -6,24 +5,24 @@
  * watcher start/stop, and the generic open/save dialogs.
  */
 
-const path = require('path');
-const fs = require('fs').promises;
-const fse = require('fs-extra');
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
-const chokidar = require('chokidar');
-const log = require('electron-log');
-const { execFile } = require('child_process');
+import path from 'node:path';
+import { promises as fs } from 'node:fs';
+import fse from 'fs-extra';
+import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron';
+import chokidar from 'chokidar';
+import log from 'electron-log';
+import childProcess from 'node:child_process';
 
-const os = require('os');
-const state = require('../state');
-const { debounce, safePath, formatTimestamp } = require('../utils');
-const { spfDaJanela } = require('./project_paths');
-const janelas = require('../main_windows');
-const { ocultarPastaDeSistemaEm } = require('../pastas_ocultas');
-const historico = require('./history');
-const { escritaPermitida } = require('./fs_guard');
-const { componentsPath } = require('../paths');
-const {
+import os from 'node:os';
+import state from '../state.js';
+import { debounce, safePath, formatTimestamp } from '../utils.js';
+import { spfDaJanela } from './project_paths.js';
+import janelas from '../main_windows.js';
+import { ocultarPastaDeSistemaEm } from '../pastas_ocultas.js';
+import historico from './history.js';
+import { escritaPermitida } from './fs_guard.js';
+import { componentsPath } from '../paths.js';
+import {
   compararEntradas,
   planoDeRenomear,
   comandoCompactar,
@@ -35,15 +34,11 @@ const {
   acharWatcher,
   ausenciaEsperada,
   entradaOcultaNaArvore,
-} = require('./files_ops');
+} from './files_ops.js';
 
 // Recursively scan a directory and return a tree of {name, path, type, children?}.
-async function scanDirectory(/** @type {string} */ dirPath) {
-  /**
-   * @param {string} currentPath
-   * @returns {Promise<any[]>}
-   */
-  async function buildTree(currentPath, _isRoot = false, depth = 0) {
+async function scanDirectory(dirPath: string) {
+  async function buildTree(currentPath: string, _isRoot = false, depth = 0): Promise<any[]> {
     const MAX_DEPTH = 20;
     if (depth > MAX_DEPTH) {
       log.warn(`Maximum depth reached at: ${currentPath}`);
@@ -104,41 +99,33 @@ async function scanDirectory(/** @type {string} */ dirPath) {
 // aqui. Leitura nao passa por isto, de proposito.
 
 /** Concede escrita a UM arquivo que o usuario escolheu por dialogo do main. */
-function concederEscrita(/** @type {unknown} */ p) {
+function concederEscrita(p: unknown) {
   if (typeof p === 'string' && p) state.grantedWritePaths.add(path.resolve(p));
 }
 
 /** Concede escrita a uma PASTA que o usuario escolheu (local de projeto novo). */
-function concederRaizDeEscrita(/** @type {unknown} */ p) {
+function concederRaizDeEscrita(p: unknown) {
   if (typeof p === 'string' && p) state.grantedWriteRoots.add(path.resolve(p));
+}
+
+/**
+ * A raiz do projeto da janela que pediu, para o historico local.
+ *
+ * Do `event`, e nunca um caminho vindo do renderer: com duas janelas abertas,
+ * a gravacao da janela A iria para o historico do projeto da B.
+ */
+function projetoDaJanela(event: any) {
+  const spf = spfDaJanela(event);
+  return spf ? path.dirname(spf) : null;
 }
 
 /**
  * Lanca quando `alvo` esta fora das areas graváveis. O rotulo entra na
  * mensagem para o erro dizer qual operacao foi recusada; a mensagem diz o que
  * fazer, porque ela chega ate a IA e ate a tela.
- * @param {any} event
- * @param {string} alvo caminho ja resolvido pelo safePath.
- * @param {string} rotulo
+ * @param alvo caminho ja resolvido pelo safePath.
  */
-/**
- * A raiz do projeto da janela que pediu, para o historico local.
- *
- * Do `event`, e nunca um caminho vindo do renderer: com duas janelas abertas,
- * a gravacao da janela A iria para o historico do projeto da B.
- * @param {any} event
- */
-function projetoDaJanela(event) {
-  const spf = spfDaJanela(event);
-  return spf ? path.dirname(spf) : null;
-}
-
-/**
- * @param {{ sender?: { id?: number } } | null} event
- * @param {string} alvo
- * @param {string} rotulo
- */
-function exigirEscritaPermitida(event, alvo, rotulo) {
+function exigirEscritaPermitida(event: { sender?: { id?: number } } | null, alvo: string, rotulo: string) {
   const spf = spfDaJanela(event);
   const permitido = escritaPermitida(alvo, {
     raizes: [
@@ -162,14 +149,12 @@ function exigirEscritaPermitida(event, alvo, rotulo) {
 }
 
 /** O handler de watch-file, guardado para o reinicio chamar sem passar pelo IPC. */
-/** @type {(event: any, filePath: string) => Promise<any>} */
-let watchFileImpl = async () => null;
+let watchFileImpl: (event: any, filePath: string) => Promise<any> = async () => null;
 
 // Restart a file watcher in place. Used when chokidar errors out.
-async function restartWatcher(/** @type {string} */ filePath, /** @type {any} */ event) {
+async function restartWatcher(filePath: string, event: any) {
   const existingWatcher = state.activeWatchers.get(filePath);
-  /** @type {Set<any> | null} */
-  let sendersAntigos = null;
+  let sendersAntigos: Set<any> | null = null;
   if (existingWatcher) {
     sendersAntigos = existingWatcher.senders;
     try {
@@ -319,7 +304,7 @@ function register() {
       try {
         stats = await fs.stat(normalizedPath);
       } catch (statError) {
-        const se = /** @type {NodeJS.ErrnoException} */ (statError);
+        const se = statError as NodeJS.ErrnoException;
         if (se.code === 'ENOENT') {
           return { success: true, alreadyDeleted: true };
         }
@@ -363,7 +348,7 @@ function register() {
       await handle.close();
       return { exists: true, writable: true };
     } catch (error) {
-      const code = /** @type {NodeJS.ErrnoException} */ (error).code || null;
+      const code = (error as NodeJS.ErrnoException).code || null;
       if (code === 'ENOENT') return { exists: false, writable: true };
       return { exists: true, writable: false, code };
     }
@@ -395,11 +380,14 @@ function register() {
           return { success: false, code: 'EEXIST', error: 'Destination already exists' };
         } catch { /* destination free — proceed */ }
       }
+      // O que estava no destino vai para o historico local antes de ser
+      // substituido, como no apagar: e a unica copia dele (#250).
+      if (overwrite) historico.antesDeApagar(projetoDaJanela(event), newPath);
       // fse.move: rename when possible, copy+delete across devices (EXDEV).
       await fse.move(oldPath, newPath, { overwrite });
       return { success: true, path: newPath };
     } catch (error) {
-      const e = /** @type {NodeJS.ErrnoException} */ (error);
+      const e = error as NodeJS.ErrnoException;
       log.error(`Error renaming ${oldPath} → ${newPath}:`, error);
       return { success: false, code: e.code || 'ERENAME', error: e.message || String(error) };
     }
@@ -439,7 +427,7 @@ function register() {
       await fse.copy(src, dest, { overwrite, errorOnExist: !overwrite });
       return { success: true, path: dest };
     } catch (error) {
-      const e = /** @type {NodeJS.ErrnoException} */ (error);
+      const e = error as NodeJS.ErrnoException;
       log.error(`Error copying ${src} → ${dest}:`, error);
       return { success: false, code: e.code || 'ECOPY', error: e.message || String(error) };
     }
@@ -525,7 +513,7 @@ function register() {
       // valendo quando o pedido nao veio de uma janela principal.
       const janela = janelas.doSender(event);
       const result = await (janela
-        ? dialog.showOpenDialog(janela, opts)
+        ? dialog.showOpenDialog(janela as unknown as BrowserWindow, opts)
         : dialog.showOpenDialog(opts));
       // Arquivo avulso aberto por dialogo: salvar de volta e legitimo.
       if (!result.canceled) (result.filePaths || []).forEach(concederEscrita);
@@ -585,11 +573,10 @@ function register() {
     try {
       if (!dirPath || typeof dirPath !== 'string') throw new Error('dir required');
       if (!fse.existsSync(dirPath)) throw new Error('Directory not found');
-      const cp = require('child_process');
       const { comando, args, usaCwd } = comandoTerminalNativo(
         process.platform, dirPath, process.env.TERMINAL,
       );
-      cp.spawn(comando, args, {
+      childProcess.spawn(comando, args, {
         ...(usaCwd ? { cwd: dirPath } : {}),
         detached: true,
         stdio: 'ignore',
@@ -633,7 +620,7 @@ function register() {
       const psCommand = comandoCompactar(tempBackupFolderPath, zipFilePath);
 
       return await new Promise((resolve) => {
-        execFile(
+        childProcess.execFile(
           'powershell',
           ['-NoProfile', '-NonInteractive', '-Command', psCommand],
           { cwd: folderPath, windowsHide: true },
@@ -674,7 +661,7 @@ function register() {
   // excecao no meio do handler do chokidar. `assinantesVivos` poda os mortos
   // a cada envio, e o stop de um assinante so fecha o watcher quando ele era
   // o ultimo.
-  const assinantesVivos = (/** @type {{ senders: Set<any> }} */ info) => {
+  const assinantesVivos = (info: { senders: Set<any> }) => {
     for (const wc of [...info.senders]) {
       if (!wc || wc.isDestroyed()) info.senders.delete(wc);
     }
@@ -690,9 +677,8 @@ function register() {
       }
 
       const watcherId = `dir_watcher_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-      /** @type {{ id: string, watcher: import('chokidar').FSWatcher, path: string, senders: Set<any>, sumiu: boolean }} */
-      const info = {
-        id: watcherId, watcher: /** @type {any} */ (null), path: directoryPath,
+      const info: { id: string; watcher: import('chokidar').FSWatcher; path: string; senders: Set<any>; sumiu: boolean } = {
+        id: watcherId, watcher: null as any, path: directoryPath,
         senders: new Set([event.sender]),
         /** Ja avisamos que esta pasta sumiu? Uma vez basta. */
         sumiu: false,
@@ -852,16 +838,15 @@ function register() {
       }
 
       const watcherId = `watcher_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-      /** @type {{ id: string, watcher: import('chokidar').FSWatcher, filePath: string, lastCheck: number, senders: Set<any> }} */
-      const info = {
+      const info: { id: string; watcher: import('chokidar').FSWatcher; filePath: string; lastCheck: number; senders: Set<any> } = {
         id: watcherId,
-        watcher: /** @type {any} */ (null),
+        watcher: null as any,
         filePath,
         lastCheck: Date.now(),
         senders: new Set([event.sender]),
       };
 
-      const debouncedChangeHandler = debounce((/** @type {string} */ eventType) => {
+      const debouncedChangeHandler = debounce((eventType: string) => {
         if (eventType !== 'change') return;
         for (const wc of assinantesVivos(info)) {
           if (!wc.isDestroyed()) wc.send('file-changed', filePath);
@@ -978,4 +963,4 @@ function register() {
   healthCheck.unref?.();
 }
 
-module.exports = { register };
+export { register };

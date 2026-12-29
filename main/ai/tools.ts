@@ -580,7 +580,7 @@ const TOOL_MANIFEST: ToolDef[] = [
   },
   {
     name: 'rename_file',
-    description: 'Rename or move a file from one path to another, both inside the open project folder.',
+    description: 'Rename or move a file from one path to another, both inside the open project folder. Open tabs and the .spf follow the file. The user is asked before unsaved changes are saved and before an existing file is replaced; if they refuse, the call fails and nothing changes. For a processor folder use rename_processor.',
     access: 'write',
     api: ['project', 'renameFile'],
     argStyle: 'positional',

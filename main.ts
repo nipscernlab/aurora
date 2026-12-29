@@ -76,7 +76,7 @@ import lifecycle from './main/lifecycle.js';
 import * as windows from './main/windows.js';
 import updater from './main/updater.js';
 
-import filesIpc from './main/ipc/files.js';
+import * as filesIpc from './main/ipc/files.js';
 import * as projectIpc from './main/ipc/project.js';
 import * as compileIpc from './main/ipc/compile.js';
 import executorIpc from './main/compile/executor.js';

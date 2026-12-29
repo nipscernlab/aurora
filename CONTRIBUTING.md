@@ -125,7 +125,22 @@ file does not demand coverage of the whole file at once. Code that a unit test
 genuinely cannot reach, such as window layout or the boot sequence, gets an
 end-to-end test under `tests/e2e/` and is fenced with v8's `ignore start` and
 `ignore stop` comments, with the reason next to them. That fence is the only
-way past the check, and it stays visible in review.
+way past the check for code, and it stays visible in review.
+
+A file that was only reformatted does not count, and the check proves it instead
+of trusting the pull request. It formats the version on the base branch with
+Prettier, using the version and the configuration of the base branch, and
+compares the result with the file. If they are identical, byte for byte, its
+lines are left out and the output says how many files were. If anything else
+differs, every changed line of that file counts. So reformat in one pull request
+and change code in another. A renamed file always counts, and so does one where
+Prettier reindented the HTML inside a Lit template, because the new whitespace
+reaches the screen.
+
+Prettier is installed with the configuration of the organization, in
+`.prettierrc.json`. The code has not been reformatted yet and CI does not check
+the format, so do not run it over existing files in a pull request about
+something else. `.prettierignore` lists only generated files.
 
 Total coverage has a floor too, recorded under `thresholds` in
 `vitest.config.mts`, and `npm run test:coverage` fails below it. It counts the

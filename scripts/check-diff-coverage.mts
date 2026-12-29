@@ -21,6 +21,12 @@
  * arvore de trabalho, e os arquivos novos ainda fora do git entram inteiros,
  * entao rodar localmente antes do commit ja mostra o que vai falhar.
  *
+ * Arquivo que so foi reformatado nao conta, e quem diz isso e a prova, nao
+ * quem abriu o pull request: a versao da base, passada pelo Prettier com a
+ * versao e a configuracao da propria base, tem de dar o arquivo de agora byte a
+ * byte. Se sobrar um byte de diferenca, todas as linhas alteradas do arquivo
+ * contam, inclusive as que so mudaram de lugar (#279).
+ *
  * Saida de emergencia, e so ela: as marcas de ignore do v8 (o par start e
  * stop, ou o next) em volta do trecho, com o motivo num comentario ao lado. O
  * vitest ja tira essas linhas do lcov; aqui as mesmas marcas valem para arquivo
@@ -32,8 +38,10 @@
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import * as prettier from 'prettier';
 
 /** Pastas cujo codigo a regra cobre. Testes e configs ficam de fora. */
 export const ESCOPO: readonly string[] = ['js/', 'main/', 'html/', 'scripts/', 'main.ts'];
@@ -235,13 +243,78 @@ export function resolverBase(cwd: string, pedida: string | undefined): string {
   return 'HEAD';
 }
 
+/** O arquivo como estava na base, em bytes, ou null se ele nao existia la. */
+function naBase(cwd: string, base: string, arquivo: string): Buffer | null {
+  try {
+    return execFileSync('git', ['show', `${base}:${arquivo}`], {
+      cwd,
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Dos arquivos dados, os que sao exatamente a versao da base formatada.
+ *
+ * Nada do que o pull request traz decide a formatacao: o .prettierrc.json e o
+ * .editorconfig sao os da base, e o Prettier instalado tem de ser o que o
+ * package-lock.json da base fixa. Sem isso, um pull request que mudasse a
+ * configuracao ou a versao escolheria o que conta como formatacao. Arquivo
+ * renomeado nao existe na base com o nome novo, e por isso conta como sempre.
+ */
+export async function soFormatados(cwd: string, base: string, arquivos: string[]): Promise<Set<string>> {
+  const iguais = new Set<string>();
+  const config = naBase(cwd, base, '.prettierrc.json');
+  const trava = naBase(cwd, base, 'package-lock.json');
+  if (!config || !trava) return iguais;
+  const { packages } = JSON.parse(trava.toString('utf8')) as { packages?: Record<string, { version?: string }> };
+  if (packages?.['node_modules/prettier']?.version !== prettier.version) return iguais;
+
+  // A configuracao da base vai para uma pasta temporaria, e o Prettier resolve
+  // as opcoes de cada arquivo como se ele morasse la.
+  const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'coverage-diff-'));
+  try {
+    const arquivoDeConfig = path.join(pasta, '.prettierrc.json');
+    fs.writeFileSync(arquivoDeConfig, config);
+    fs.writeFileSync(path.join(pasta, '.editorconfig'), naBase(cwd, base, '.editorconfig') ?? 'root = true\n');
+    for (const arquivo of arquivos) {
+      const antes = naBase(cwd, base, arquivo);
+      if (!antes) continue;
+      const texto = antes.toString('utf8');
+      // Byte que nao e UTF-8 vira U+FFFD ao decodificar, e a troca passaria
+      // por formatacao.
+      if (!Buffer.from(texto).equals(antes)) continue;
+      const filepath = path.join(pasta, arquivo);
+      const opcoes = await prettier.resolveConfig(filepath, { config: arquivoDeConfig, editorconfig: true });
+      let depois: string;
+      try {
+        // O HTML dentro de um html`...` do Lit nao e formatacao: reindentado,
+        // o espaco novo aparece no texto da tela. Com ele de fora, o componente
+        // em que o Prettier mexer no template conta como codigo.
+        depois = await prettier.format(texto, { ...opcoes, filepath, embeddedLanguageFormatting: 'off' });
+      } catch {
+        continue; // a base nao era formatavel, entao nada esta provado
+      }
+      if (Buffer.from(depois).equals(fs.readFileSync(path.join(cwd, arquivo)))) iguais.add(arquivo);
+    }
+  } finally {
+    fs.rmSync(pasta, { recursive: true, force: true });
+  }
+  return iguais;
+}
+
 export interface Relatorio {
   base: string;
   descobertos: Descoberto[];
+  /** Teriam linha sem teste, mas a mudanca neles e so a do Prettier. */
+  formatados: string[];
 }
 
 /** Tudo menos imprimir e sair: base, diff, lcov e o cruzamento. */
-export function verificar(opcoes: { cwd: string; base?: string; lcov: string }): Relatorio {
+export async function verificar(opcoes: { cwd: string; base?: string; lcov: string }): Promise<Relatorio> {
   const { cwd } = opcoes;
   const base = resolverBase(cwd, opcoes.base);
   const diff = git(cwd, ['diff', '--unified=0', '--no-color', '--no-ext-diff', '-M', '--diff-filter=AMR', base, '--']);
@@ -256,14 +329,26 @@ export function verificar(opcoes: { cwd: string; base?: string; lcov: string }):
     const p = path.join(cwd, arquivo);
     return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
   };
-  return { base, descobertos: avaliar(alteradas, cobertura, lerFonte) };
+  // A prova da formatacao custa um `git show` e uma passada do Prettier por
+  // arquivo, entao so roda para os que reprovariam.
+  const achados = avaliar(alteradas, cobertura, lerFonte);
+  if (achados.length === 0) return { base, descobertos: [], formatados: [] };
+  const iguais = await soFormatados(cwd, base, achados.map((d) => d.arquivo));
+  return {
+    base,
+    descobertos: achados.filter((d) => !iguais.has(d.arquivo)),
+    formatados: [...iguais],
+  };
 }
 
 /** O texto que a CI e o terminal mostram. */
 export function relatar(r: Relatorio): string {
   const curta = r.base.length > 12 ? r.base.slice(0, 8) : r.base;
+  const fora = r.formatados.length === 0
+    ? ''
+    : `\n[coverage:diff] ${r.formatados.length} arquivo(s) fora da conta: a mudanca e exatamente a do Prettier.`;
   if (r.descobertos.length === 0) {
-    return `[coverage:diff] OK: toda linha alterada desde ${curta} esta coberta por teste.`;
+    return `[coverage:diff] OK: toda linha alterada desde ${curta} esta coberta por teste.${fora}`;
   }
   const total = r.descobertos.reduce((s, d) => s + d.linhas.length, 0);
   const corpo = r.descobertos.map((d) => {
@@ -277,7 +362,7 @@ export function relatar(r: Relatorio): string {
     'Escreva o teste que passa por elas (CONTRIBUTING.md, "Changing a file").',
     'Se o trecho de fato nao tem como ser testado em unidade, cerque-o com as',
     'marcas de ignore do v8 (start e stop) e diga o motivo ao lado.',
-  ].join('\n');
+  ].join('\n') + fora;
 }
 
 /* v8 ignore start */ // a cola da linha de comando: ler o ambiente, imprimir e sair
@@ -288,7 +373,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     console.error('[coverage:diff] coverage/lcov.info nao existe. Rode antes: npm run test:coverage');
     process.exit(2);
   }
-  const r = verificar({ cwd, base: process.env.DIFF_BASE, lcov });
+  const r = await verificar({ cwd, base: process.env.DIFF_BASE, lcov });
   const texto = relatar(r);
   if (r.descobertos.length === 0) {
     console.log(texto);

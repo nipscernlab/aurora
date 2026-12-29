@@ -1,0 +1,19 @@
+# O que o Prettier nao formata, alem do que o .gitignore ja tira. As diretrizes
+# da organizacao (secao 6) deixam de fora so o que e gerado ou de terceiro.
+# Codigo escrito aqui nao entra nesta lista.
+
+# Escritos pelo release-please
+CHANGELOG.md
+.release-please-manifest.json
+
+# Escritos por script. Formatados a mao, a conferencia de cada gerador
+# (--check, na CI) ou a proxima geracao desfaria a mudanca
+assets/icons/pylibs.json
+assets/prism-skins/COMPONENTS.md
+css/base/fonts.css
+docs/aurora-intelligence-tools.md
+main/ai/cli_manifest.json
+resources/pylib-catalog.json
+resources/sapho_rules.json
+scripts/*-baseline.json
+tests/e2e/fixtures/api-surface.json

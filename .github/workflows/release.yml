@@ -15,9 +15,12 @@ name: Release
 # scoped to `aurora` and gets `403 Resource not accessible by integration` when
 # electron-builder POSTs to /repos/nipscernlab/sapho/releases. That is exactly
 # how the 2026-05-19 run died, and why v6.3.2 had to be published by hand.
-# The publish therefore uses SAPHO_RELEASE_TOKEN, a fine-grained PAT with
-# `Contents: read and write` on nipscernlab/sapho, and the first step below
-# fails fast, in seconds, if that secret is missing or lacks write access.
+# The publish therefore uses the organization App `nipscernlab-release`, which
+# is installed on nipscernlab/sapho only, with `Contents: read and write`. The
+# first job below fails fast, in seconds, if its credentials are missing or lack
+# write access. An App token lasts one hour, and signing alone may wait that long
+# for an approval, so the `release` job asks for a second one right before it
+# publishes.
 #
 # The build needs the bundled SAPHO toolchain under `components/`, which is NOT
 # committed to the source tree, `npm run bootstrap` downloads it: the unified
@@ -96,40 +99,32 @@ jobs:
     permissions: {}
 
     steps:
+      - name: Get a token of the release App
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: nipscernlab
+          repositories: sapho
+          permission-contents: write
+
       - name: Verify publish access to the distribution repo
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.SAPHO_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          if (-not $env:GH_TOKEN) {
-            Write-Host "::error::Secret SAPHO_RELEASE_TOKEN is not set."
-            Write-Host "::error::Create a fine-grained PAT with 'Contents: read and write' on $env:DIST_REPO,"
-            Write-Host "::error::then add it under nipscernlab/aurora -> Settings -> Secrets and variables -> Actions."
-            exit 1
-          }
           $headers = @{
             Authorization = "Bearer $env:GH_TOKEN"
             Accept        = 'application/vnd.github+json'
             'User-Agent'  = 'aurora-release-workflow'
           }
-          try {
-            $repo = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:DIST_REPO" -Headers $headers -ResponseHeadersVariable resposta
-          } catch {
-            Write-Host "::error::SAPHO_RELEASE_TOKEN cannot read $env:DIST_REPO ($($_.Exception.Message))."
-            Write-Host "::error::Check that the PAT lists that repository, is approved by the org, and has not expired."
-            exit 1
-          }
-          if (-not $repo.permissions.push) {
-            Write-Host "::error::SAPHO_RELEASE_TOKEN can read $env:DIST_REPO but cannot write to it."
-            Write-Host "::error::The PAT needs the 'Contents: read and write' permission."
-            exit 1
-          }
-          # O permissions.push acima e o que a CONTA pode no repositorio, nao o
-          # que o token fino recebeu: um PAT so com leitura passa por ele e o
-          # release cai no upload, depois do build. A prova de escrita bate no
-          # endpoint que o electron-builder usa, criar release, com corpo vazio.
-          # O GitHub confere a permissao antes do corpo: com escrita responde
-          # 422 (falta tag_name) e nada e criado; sem escrita, 403.
+          # A prova de escrita bate no endpoint que o publish usa, criar
+          # release, com corpo vazio. O GitHub confere a permissao antes do
+          # corpo: com escrita responde 422 (falta tag_name) e nada e criado;
+          # sem escrita, 403. Ela nao prova que o App pode criar a tag `v*`:
+          # isso depende do contorno dele no ruleset de tags do sapho, e so uma
+          # release de verdade passa por la.
           try {
             Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$env:DIST_REPO/releases" -Headers $headers -ContentType 'application/json' -Body '{}' | Out-Null
             Write-Host "::error::An empty release request was accepted by $env:DIST_REPO; check what it created."
@@ -137,26 +132,12 @@ jobs:
           } catch {
             $codigo = [int]$_.Exception.Response.StatusCode
             if ($codigo -ne 422) {
-              Write-Host "::error::SAPHO_RELEASE_TOKEN cannot create releases on $env:DIST_REPO (HTTP $codigo)."
-              Write-Host "::error::The PAT needs the 'Contents: read and write' permission on that repository."
+              Write-Host "::error::The release App cannot create releases on $env:DIST_REPO (HTTP $codigo)."
+              Write-Host "::error::See CONTRIBUTING.md, 'The publish token'."
               exit 1
             }
           }
-          Write-Host "Publish access to $env:DIST_REPO confirmed (the token can create releases)."
-          # O token e pessoal e vence. O GitHub diz quando, num cabecalho de
-          # toda resposta feita com ele; aqui isso vira uma linha em todo
-          # release e um aviso quando faltar um mes, em vez de o release
-          # simplesmente parar no dia seguinte ao vencimento.
-          $validade = "$($resposta['github-authentication-token-expiration'])"
-          if ($validade -match '^(\d{4}-\d{2}-\d{2})') {
-            $dias = ([datetime]::ParseExact($Matches[1], 'yyyy-MM-dd', $null) - (Get-Date).Date).Days
-            Write-Host "SAPHO_RELEASE_TOKEN expires on $($Matches[1]) ($dias days left)."
-            if ($dias -le 30) {
-              Write-Host "::warning::SAPHO_RELEASE_TOKEN expires on $($Matches[1]), in $dias days. Rotate it now (CONTRIBUTING.md, 'The publish token')."
-            }
-          } else {
-            Write-Host "SAPHO_RELEASE_TOKEN reports no expiration date."
-          }
+          Write-Host "Publish access to $env:DIST_REPO confirmed (the App can create releases)."
           if ('${{ inputs.dry_run }}' -eq 'true') {
             Write-Host "Dry run: stopping here. Nothing was built or published."
           }
@@ -390,6 +371,20 @@ jobs:
             release/latest.yml
           if-no-files-found: error
 
+      # Um token novo, e nao o do preflight: aquele foi revogado no fim do job
+      # dele, e um pedido no comeco deste ja teria vencido se a assinatura
+      # esperasse a hora inteira por quem aprova.
+      - name: Get a fresh token of the release App
+        if: ${{ inputs.sign_only != true }}
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: nipscernlab
+          repositories: sapho
+          permission-contents: write
+
       # The single publish path, signed or not. Uploading all three assets in
       # one command is deliberate: the updater needs `latest.yml` to see the
       # release at all and the `.blockmap` to download only what changed, so
@@ -398,7 +393,7 @@ jobs:
         if: ${{ inputs.sign_only != true }}
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.SAPHO_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
@@ -438,7 +433,7 @@ jobs:
         if: ${{ inputs.sign_only != true }}
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.SAPHO_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
@@ -532,7 +527,10 @@ jobs:
         if: ${{ inputs.sign_only != true }}
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.SAPHO_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          # O App nao esta instalado neste repositorio, entao as notas sao
+          # lidas com o token do proprio job.
+          SOURCE_TOKEN: ${{ github.token }}
           SOURCE_REPO: ${{ github.repository }}
           SOURCE_NOTES: ${{ github.event.release.body }}
           EVENT_TAG: ${{ github.event.release.tag_name }}
@@ -550,7 +548,9 @@ jobs:
           $notes = $env:SOURCE_NOTES
           if (-not $notes) {
             try {
-              $src = Invoke-RestMethod -Headers $headers `
+              $srcHeaders = $headers.Clone()
+              $srcHeaders.Authorization = "Bearer $env:SOURCE_TOKEN"
+              $src = Invoke-RestMethod -Headers $srcHeaders `
                 -Uri "https://api.github.com/repos/$env:SOURCE_REPO/releases/tags/$tag"
               $notes = $src.body
             } catch {

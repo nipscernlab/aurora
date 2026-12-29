@@ -204,8 +204,8 @@ so a push by another contributor does not refresh the release pull request (the
 next maintainer push does), and a merge of it by another account does not become
 a release. The list lives in those two places and in `.github/CODEOWNERS`; when
 the maintainers change, change all three in one commit. The hard lock is on the
-GitHub side: a tag ruleset lets only admins create `v*` tags on
-`nipscernlab/sapho`.
+GitHub side: a tag ruleset lets only admins and the release App create `v*` tags
+on `nipscernlab/sapho`.
 
 ### When a publish fails
 
@@ -219,24 +219,28 @@ going waits instead of producing a half-uploaded release.
 ### The publish token
 
 The default `GITHUB_TOKEN` is scoped to this repository and cannot write to
-`nipscernlab/sapho`, so the publish uses the `SAPHO_RELEASE_TOKEN` secret: a
-fine-grained personal access token with resource owner `nipscernlab`, access to
-the `sapho` repository only, and `Contents: Read and write`. It has to belong to
-an admin of `sapho`, because of the tag ruleset above.
+`nipscernlab/sapho`, so the publish uses the organization App
+`nipscernlab-release`. The App is installed on `sapho` only, with
+`Contents: Read and write`, and it is in the bypass list of the tag ruleset
+above, because it is not an admin. It belongs to the organization, so nothing
+changes here when a maintainer leaves.
 
-Being personal, the token goes with the person. Rotate it when a maintainer
-leaves and before it expires: create the new one, paste it into this
-repository's Settings, Secrets and variables, Actions, then run the Release
-workflow by hand with `dry_run` checked. That run only checks access and should
-end with "Publish access to nipscernlab/sapho confirmed". Revoke the old token
-after that, not before. An expired token fails the preflight in seconds, with a
-message that says so, rather than after the twenty-minute build.
+The workflow asks the App for a token twice: once in the preflight, and again
+right before publishing, because a token lasts one hour and signing may wait that
+long for an approval. Two settings of this repository identify the App: the
+variable `RELEASE_APP_ID` and the secret `RELEASE_APP_PRIVATE_KEY`.
 
-The current token is `aurora-release-sapho`, owned by `lucianomaf`, created on
-2026-10-03 and **expiring on 2027-10-01**. The preflight prints the expiry date
-on every release and turns it into a warning in the run summary from thirty
-days out, so the date does not depend on anyone remembering it. When you rotate
-the token, update this paragraph.
+The key does not expire. To replace it, an organization owner generates a new one
+on the App's settings page, pastes it into this repository's Settings, Secrets
+and variables, Actions, and runs the Release workflow by hand with `dry_run`
+checked. That run should end with "Publish access to nipscernlab/sapho
+confirmed". Delete the old key from the App after that, not before. The dry run
+does not create a tag, so it does not prove the bypass of the tag ruleset; only a
+real release does.
+
+`SAPHO_RELEASE_TOKEN`, the personal token used until 7.1.2, stays stored until
+the first release published with the App. Then revoke it, delete the secret and
+remove this paragraph. It expires on 2027-10-01.
 
 ### Code signing
 

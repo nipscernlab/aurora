@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format is
 loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project loosely follows [Semantic Versioning](https://semver.org).
 
+## [7.1.2](https://github.com/nipscernlab/aurora/compare/v7.1.1...v7.1.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ai:** rename_file goes through the same path as the file tree ([#399](https://github.com/nipscernlab/aurora/issues/399)) ([65233e0](https://github.com/nipscernlab/aurora/commit/65233e0c6e114a3be43c4a57201b40ff3b05b1b9))
+* **editor:** never overwrite an external change without a choice ([#398](https://github.com/nipscernlab/aurora/issues/398)) ([bce3140](https://github.com/nipscernlab/aurora/commit/bce3140be3be837cdb34dfefa2f3c8e0254b2806)), refs [#307](https://github.com/nipscernlab/aurora/issues/307)
+* **editor:** o nome do arquivo entra como texto na aba do painel dividido ([#393](https://github.com/nipscernlab/aurora/issues/393)) ([7d96674](https://github.com/nipscernlab/aurora/commit/7d966747436ab6bf1e8f58228c49c0193c94f742))
+
 ## [7.1.1](https://github.com/nipscernlab/aurora/compare/v7.1.0...v7.1.1) (2026-12-26)
 
 

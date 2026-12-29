@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import * as prettier from 'prettier';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -21,6 +22,7 @@ import {
   noEscopo,
   relatar,
   resolverBase,
+  soFormatados,
   verificar,
 } from '../../scripts/check-diff-coverage.mts';
 
@@ -152,11 +154,14 @@ describe('faixas e relatar', () => {
         { arquivo: 'js/a.ts', carregado: true, linhas: [2, 3] },
         { arquivo: 'js/b.ts', carregado: false, linhas: [7] },
       ],
+      formatados: ['js/c.ts'],
     });
     expect(texto).toContain('3 linha(s) alterada(s) desde abcdef12');
     expect(texto).toContain('js/a.ts\n    linhas 2-3');
     expect(texto).toContain('js/b.ts (nenhum teste carrega este arquivo)');
-    expect(relatar({ base: 'HEAD', descobertos: [] })).toContain('OK');
+    expect(texto).toContain('1 arquivo(s) fora da conta');
+    expect(relatar({ base: 'HEAD', descobertos: [], formatados: [] })).toMatch(/OK: .*por teste\.$/);
+    expect(relatar({ base: 'HEAD', descobertos: [], formatados: ['js/c.ts'] })).toMatch(/OK: [^]*fora da conta/);
   });
 });
 
@@ -229,11 +234,11 @@ describe('verificar', { timeout: PRAZO_GIT }, () => {
     for (const f of soltos.splice(0)) fs.rmSync(f, { force: true });
   });
 
-  it('renomear para .ts conta so as linhas que mudaram, e arquivo novo entra inteiro', () => {
+  it('renomear para .ts conta so as linhas que mudaram, e arquivo novo entra inteiro', async () => {
     escreverSolto(comHistoria, 'js/novo.ts', '// novo\nexport const h = 3;\n');
     escreverSolto(comHistoria, 'coverage/lcov.info', ['SF:js/velho.ts', 'DA:1,0', 'DA:2,0', 'DA:5,1', 'end_of_record'].join('\n'));
 
-    const r = verificar({ cwd: comHistoria, base, lcov: path.join(comHistoria, 'coverage', 'lcov.info') });
+    const r = await verificar({ cwd: comHistoria, base, lcov: path.join(comHistoria, 'coverage', 'lcov.info') });
     expect(r.base).toBe(base);
     expect(r.descobertos).toEqual([
       { arquivo: 'js/novo.ts', carregado: false, linhas: [2] },
@@ -245,11 +250,129 @@ describe('verificar', { timeout: PRAZO_GIT }, () => {
     expect(resolverBase(comHistoria, undefined)).toBe(base);
   });
 
-  it('sem base pedida e sem origin/main, compara com o HEAD: so o que nao foi comitado', () => {
+  it('sem base pedida e sem origin/main, compara com o HEAD: so o que nao foi comitado', async () => {
     expect(resolverBase(semRemoto, undefined)).toBe('HEAD');
     expect(resolverBase(semRemoto, '0000000000000000000000000000000000000000')).toBe('HEAD');
     expect(resolverBase(semRemoto, 'naoexiste')).toBe('HEAD');
     escreverSolto(semRemoto, 'coverage/lcov.info', '');
-    expect(verificar({ cwd: semRemoto, lcov: path.join(semRemoto, 'coverage', 'lcov.info') }).descobertos).toEqual([]);
+    const r = await verificar({ cwd: semRemoto, lcov: path.join(semRemoto, 'coverage', 'lcov.info') });
+    expect(r).toEqual({ base: 'HEAD', descobertos: [], formatados: [] });
+  });
+});
+
+// Reformatar nao e mudar codigo, mas so a prova diz isso: a base formatada com
+// a configuracao da base tem de dar o arquivo de agora, byte a byte. Cada teste
+// daqui tenta passar por formatacao algo que nao e.
+describe('arquivo so reformatado', { timeout: PRAZO_GIT }, () => {
+  const ENV = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t',
+  };
+  const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd: dir, encoding: 'utf8', env: ENV }).trim();
+  const por = (f, texto) => {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), texto);
+  };
+  const comitar = () => {
+    git('add', '-A');
+    git('commit', '-q', '-m', 'x');
+    return git('rev-parse', 'HEAD');
+  };
+  const trava = (versao) => JSON.stringify({ packages: { 'node_modules/prettier': { version: versao } } });
+
+  const CONFIG = '{ "tabWidth": 4, "singleQuote": true }\n';
+  const TORTO = 'export function f(a) {\n  return a+1\n}\n';
+  const CERTO = 'export function f(a) {\n    return a + 1;\n}\n';
+  const LCOV = ['SF:js/a.js', 'DA:1,0', 'DA:2,0', 'end_of_record'].join('\n');
+
+  let dir;
+  let semPrettier;
+  let base;
+  let outraVersao;
+
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'diffcov-fmt-'));
+    git('init', '-q');
+    por('.gitignore', 'coverage/\n');
+    por('js/a.js', TORTO);
+    por('js/quebrado.js', 'export function (\n');
+    por('js/bytes.js', Buffer.from([0x2f, 0x2f, 0x20, 0xff, 0x0a]));
+    semPrettier = comitar();
+    por('.prettierrc.json', CONFIG);
+    por('package-lock.json', trava('0.0.1'));
+    outraVersao = comitar();
+    por('package-lock.json', trava(prettier.version));
+    base = comitar();
+    por('coverage/lcov.info', LCOV);
+  });
+
+  afterEach(() => {
+    git('reset', '-q', '--hard', base);
+    git('clean', '-fdq');
+  });
+
+  afterAll(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const conferir = (de = base) => verificar({ cwd: dir, base: de, lcov: path.join(dir, 'coverage', 'lcov.info') });
+
+  it('nao conta o arquivo que e a base formatada', async () => {
+    por('js/a.js', CERTO);
+    expect(await conferir()).toEqual({ base, descobertos: [], formatados: ['js/a.js'] });
+  });
+
+  it('formatado e com uma edicao a mais, todas as linhas alteradas contam', async () => {
+    por('js/a.js', CERTO.replace('a + 1', 'a + 2'));
+    expect(await conferir()).toEqual({
+      base, descobertos: [{ arquivo: 'js/a.js', carregado: true, linhas: [2] }], formatados: [],
+    });
+  });
+
+  it('um comentario ou uma linha em branco a mais ja desfaz a prova', async () => {
+    for (const extra of ['// nota\n', '\n']) {
+      por('js/a.js', CERTO + extra);
+      expect((await conferir()).descobertos).toHaveLength(1);
+    }
+  });
+
+  it('a configuracao que vale e a da base, nao a do pull request', async () => {
+    por('.prettierrc.json', '{ "tabWidth": 8 }\n');
+    por('js/a.js', CERTO.replace('    return', '        return'));
+    expect((await conferir()).descobertos).toHaveLength(1);
+    por('js/a.js', CERTO);
+    expect((await conferir()).formatados).toEqual(['js/a.js']);
+  });
+
+  it('o .editorconfig da base entra na conta', async () => {
+    por('.prettierrc.json', '{ "singleQuote": true }\n');
+    por('.editorconfig', 'root = true\n[*]\nindent_style = space\nindent_size = 4\n');
+    const comEditorconfig = comitar();
+    por('js/a.js', CERTO);
+    expect((await conferir(comEditorconfig)).formatados).toEqual(['js/a.js']);
+  });
+
+  it('template de HTML reindentado nao passa por formatacao: muda o texto da tela', async () => {
+    const LIT = 'import { html } from \'lit\';\nexport const b = (t) => html`<button class="action">${t}</button><i></i><b>${t} e mais um texto comprido o bastante para quebrar</b>`;\n';
+    por('js/a.js', LIT);
+    const comLit = comitar();
+    const opcoes = { tabWidth: 4, singleQuote: true, filepath: 'a.js' };
+    const mexido = await prettier.format(LIT, opcoes);
+    expect(mexido).not.toBe(await prettier.format(LIT, { ...opcoes, embeddedLanguageFormatting: 'off' }));
+    por('js/a.js', mexido);
+    expect((await conferir(comLit)).descobertos).toHaveLength(1);
+  });
+
+  it('sem Prettier na base, ou com outra versao, nada e dispensado', async () => {
+    por('js/a.js', CERTO);
+    expect((await conferir(semPrettier)).descobertos).toHaveLength(1);
+    expect((await conferir(outraVersao)).descobertos).toHaveLength(1);
+  });
+
+  it('arquivo renomeado, novo, que nao se le ou com byte invalido nao e dispensado', async () => {
+    fs.renameSync(path.join(dir, 'js/a.js'), path.join(dir, 'js/b.js'));
+    por('js/b.js', CERTO);
+    por('js/bytes.js', '// \ufffd\n');
+    expect(await soFormatados(dir, base, ['js/b.js', 'js/quebrado.js', 'js/bytes.js'])).toEqual(new Set());
   });
 });

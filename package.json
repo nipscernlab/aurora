@@ -300,7 +300,7 @@
     "@ai-sdk/groq": "^4.0.102",
     "@ai-sdk/openai": "^4.0.145",
     "@anthropic-ai/claude-agent-sdk": "^0.3.358",
-    "@anthropic-ai/claude-code": "^2.1.346",
+    "@anthropic-ai/claude-code": "^2.1.358",
     "@lydell/node-pty": "^1.2.0-beta.19",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@openai/codex": "0.180.0",

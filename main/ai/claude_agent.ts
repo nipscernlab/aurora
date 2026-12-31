@@ -7,7 +7,7 @@
  * `@anthropic-ai/claude-agent-sdk` (`query()`), which owns the process,
  * the control protocol and the message parsing. What that buys us:
  *
- *   - Clean aborts via AbortController (no taskkill trees).
+ *   - Clean stops via Query.interrupt() (no taskkill trees).
  *   - No Windows argv-length limits for the system prompt (it rides the
  *     SDK's control channel, not the command line).
  *   - Structured SDKMessages (same shapes as stream-json, pre-parsed).
@@ -84,6 +84,9 @@ import { REGRAS_CLAUDE } from './mcp_tool_rules.js';
 const MCP_TOOL_RULES = REGRAS_CLAUDE;
 
 const INACTIVITY_MS = CLI_INACTIVITY_MS; // shared table — see timeouts.js
+
+// How long a stopped turn waits for the CLI to confirm before it is closed.
+const STOP_GRACE_MS = 1_000;
 
 // ---------------------------------------------------------------------------
 //  Engine
@@ -213,12 +216,32 @@ async function tryStart(p: { sessionId: string; conversationId?: string; message
   let awaitingResult = false;
   const wakeInputNow = () => { const w = wakeInput; wakeInput = null; w?.(); };
 
+  // ---- stop --------------------------------------------------------------------
+  // On Windows, aborting the controller only ends the CLI after 5 s, and the
+  // SDK keeps delivering the answer meanwhile: the text went on for up to 7 s
+  // after the user pressed stop. interrupt() ends the turn inside the CLI,
+  // which also keeps what was already written in the conversation. The input
+  // stays open until its `result` arrives, because the request travels there.
+  // A CLI that does not confirm in STOP_GRACE_MS is closed: close() ends the
+  // loop at once, and the SDK ends the process.
+  let activeQuery: any = null;
+  let stopTimer: ReturnType<typeof setTimeout>|null = null;
+  const closeNow = () => {
+    inputClosed = true;
+    try { activeQuery?.close?.(); } catch (_) { /* already closed */ }
+    try { abortController.abort(); } catch (_) { /* noop */ }
+    wakeInputNow();   // let promptStream return instead of awaiting forever
+  };
+  const stopTurn = () => {
+    if (stopTimer) return;
+    if (typeof activeQuery?.interrupt !== 'function') { closeNow(); return; }
+    stopTimer = setTimeout(closeNow, STOP_GRACE_MS);
+    Promise.resolve(activeQuery.interrupt()).catch(closeNow);
+  };
+
   sessions.set(sessionId, {
-    stop: () => {
-      try { abortController.abort(); } catch (_) { /* noop */ }
-      wakeInputNow();   // let promptStream return instead of awaiting forever
-    },
-    markAborted: () => { aborted = true; wakeInputNow(); },
+    stop: stopTurn,
+    markAborted: () => { aborted = true; },
     /**
      * Feed a follow-up into this live turn. Returns false once the turn is
      * winding down, so the renderer falls back to its own queue instead of
@@ -233,10 +256,30 @@ async function tryStart(p: { sessionId: string; conversationId?: string; message
     },
   });
 
+  /** Add a `result`'s usage to the session totals and return its tokens. */
+  const countUsage = (result: any): number => {
+    const u = result.usage || {};
+    const totalTokens =
+      (u.input_tokens || 0) + (u.output_tokens || 0) +
+      (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+    addUsage(totalTokens, Number(result.total_cost_usd) || 0);
+    return totalTokens;
+  };
+
   // ---- message translation (mirrors legacy handleObject) ----------------------
   const handleMessage = (obj: any) => {
     if (!obj || typeof obj !== 'object') return;
     anyEvent = true;
+    // Stopped by the user: nothing more reaches the panel. The `result` still
+    // counts its usage, and closes the input so the loop below ends.
+    if (aborted) {
+      if (obj.type === 'result') {
+        countUsage(obj);
+        inputClosed = true;
+        wakeInputNow();
+      }
+      return;
+    }
     switch (obj.type) {
       case 'system':
         if (obj.subtype === 'init' && obj.session_id && conversationId) {
@@ -312,11 +355,7 @@ async function tryStart(p: { sessionId: string; conversationId?: string; message
         const more = !obj.is_error && !aborted && followUps.length > 0;
         finished = !more;
         const text = typeof obj.result === 'string' && obj.result ? obj.result : fullText;
-        const u = obj.usage || {};
-        const totalTokens =
-          (u.input_tokens || 0) + (u.output_tokens || 0) +
-          (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-        addUsage(totalTokens, Number(obj.total_cost_usd) || 0);
+        const totalTokens = countUsage(obj);
         if (obj.is_error) {
           if (resumeId && conversationId) convSessions.delete(conversationId);
           sendEvent(webContents, sessionId, 'error', {
@@ -376,7 +415,7 @@ async function tryStart(p: { sessionId: string; conversationId?: string; message
       parent_tool_use_id: null,
     };
     for (;;) {
-      if (!awaitingResult && followUps.length) {
+      if (!awaitingResult && !aborted && followUps.length) {
         const content = /** @type {string} */ (followUps.shift());
         awaitingResult = true;
         // O momento em que a assistente ACEITA a mensagem, e nao o momento em
@@ -393,7 +432,7 @@ async function tryStart(p: { sessionId: string; conversationId?: string; message
         };
         continue;
       }
-      if (inputClosed || aborted || stalled) return;
+      if (inputClosed || stalled) return;
       await new Promise((resolve) => { wakeInput = resolve; });
     }
   }
@@ -458,7 +497,8 @@ async function tryStart(p: { sessionId: string; conversationId?: string; message
       awaitingResult = false; inputClosed = false; wakeInput = null;
       armInactivity();
       try {
-        for await (const message of sdk.query({ prompt: promptStream(), options })) {
+        activeQuery = sdk.query({ prompt: promptStream(), options });
+        for await (const message of activeQuery) {
           handleMessage(message);
         }
         // Stream ended. If no `result` closed the turn, mirror the legacy
@@ -487,6 +527,7 @@ async function tryStart(p: { sessionId: string; conversationId?: string; message
           const delayMs = backoffDelay(attempt);
           log.warn(`[ai.claude-agent] transient failure (attempt ${attempt}/${TRANSIENT_MAX_ATTEMPTS}) — retrying in ${delayMs}ms:`,
             e instanceof Error ? e.message : e);
+          activeQuery = null;
           await sleep(delayMs);
           if (aborted) { sendEvent(webContents, sessionId, 'aborted', { text: fullText }); break; }
           continue;
@@ -514,6 +555,7 @@ async function tryStart(p: { sessionId: string; conversationId?: string; message
     }
   } finally {
     if (inactivityTimer) { clearTimeout(inactivityTimer); inactivityTimer = null; }
+    if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
     sessions.delete(sessionId);
   }
   return true;

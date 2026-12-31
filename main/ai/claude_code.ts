@@ -854,7 +854,7 @@ export async function start(payload: PedidoDoTurno | null | undefined, webConten
   });
 }
 
-/** Stop one session handle, SDK turns expose stop() (AbortController);
+/** Stop one session handle, SDK turns expose stop() (Query.interrupt);
  *  legacy spawns expose proc (tree-killed via taskkill on Windows). */
 function stopSession(s: Sessao | undefined): boolean {
   if (!s) return false;

@@ -9,10 +9,11 @@
 
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-const sdk = vi.hoisted(() => ({ chamadas: [], antes: [] }));
+const sdk = vi.hoisted(() => ({ chamadas: [], antes: [], fabrica: null }));
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
-  query: vi.fn(({ options }) => {
+  query: vi.fn(({ prompt, options }) => {
     sdk.chamadas.push(options);
+    if (sdk.fabrica) return sdk.fabrica(prompt, options);
     return (async function* () {
       yield* sdk.antes;
       yield { type: 'result', subtype: 'success', result: 'pronto', usage: {}, total_cost_usd: 0, session_id: 'sess-1' };
@@ -44,7 +45,7 @@ const turno = () => ({
   bin: { exe: 'C:\\fake\\claude.exe', viaShim: false },
 });
 
-beforeEach(() => { sdk.chamadas.length = 0; sdk.antes = []; ponte.falha = null; });
+beforeEach(() => { sdk.chamadas.length = 0; sdk.antes = []; sdk.fabrica = null; ponte.falha = null; });
 
 describe('claude_agent: resultado de ferramenta', () => {
   it('o envelope MCP vira o texto do chip, so com os blocos de texto', async () => {
@@ -58,6 +59,110 @@ describe('claude_agent: resultado de ferramenta', () => {
     await tryStart(turno(), janela, h);
     const resultado = h.sendEvent.mock.calls.find((c) => c[2] === 'tool-result');
     expect(resultado[3].result).toEqual({ ok: true, content: 'compilou\nsem erro' });
+  });
+});
+
+describe('claude_agent: parar o turno', () => {
+  const texto = (t) => ({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: t } } });
+  const resultado = { type: 'result', subtype: 'error_during_execution', is_error: true, usage: { input_tokens: 3, output_tokens: 4 }, total_cost_usd: 0.5 };
+
+  /** Um query() que escreve "meio" e espera: `mandar` entrega, `acabar` fecha. */
+  function respostaPresa(extra) {
+    const fila = [texto('meio')];
+    let acorda = () => {};
+    let fim = false;
+    const q = (async function* () {
+      for (;;) {
+        while (fila.length) yield fila.shift();
+        if (fim) return;
+        await new Promise((r) => { acorda = r; });
+      }
+    })();
+    const mandar = (...m) => { fila.push(...m); acorda(); };
+    const acabar = () => { fim = true; acorda(); };
+    return Object.assign(q, { mandar, acabar }, extra);
+  }
+
+  /** Comeca o turno, espera o primeiro texto e para, como o claude_code faz. */
+  async function pararNoMeio(q, h = host()) {
+    let entrada;
+    sdk.fabrica = (prompt) => { entrada = prompt; return q; };
+    const p = turno();
+    const fim = tryStart(p, janela, h);
+    await vi.waitFor(() => expect(h.sendEvent).toHaveBeenCalledWith(janela, p.sessionId, 'text-delta', { delta: 'meio' }));
+    const s = h.sessions.get(p.sessionId);
+    const parar = () => { s.markAborted(); s.stop(); };
+    parar();
+    return { h, s, fim, parar, entrada, tipos: () => h.sendEvent.mock.calls.map((c) => c[2]) };
+  }
+
+  it('interrompe pela CLI: o texto que ainda chega nao aparece, e o uso conta', async () => {
+    const q = respostaPresa({ close: vi.fn() });
+    q.interrupt = vi.fn(async () => { q.mandar(texto(' tarde'), resultado); });
+    const { h, fim, entrada, tipos, s } = await pararNoMeio(q);
+    expect(s.pushUserMessage('outra')).toBe(false);
+    // A entrada so fecha com o `result`: e por ela que o pedido chega a CLI.
+    await entrada.next();
+    expect((await entrada.next()).done).toBe(true);
+    q.acabar();
+    await fim;
+    expect(tipos()).toEqual(['text-delta', 'aborted']);
+    expect(h.sendEvent.mock.calls.at(-1)[3]).toEqual({ text: 'meio' });
+    expect(h.addUsage).toHaveBeenCalledExactlyOnceWith(7, 0.5);
+    expect(q.close).not.toHaveBeenCalled();
+    expect(sdk.chamadas[0].abortController.signal.aborted).toBe(false);
+  });
+
+  it('CLI que nao confirma e fechada depois do prazo, e parar de novo nao repete o pedido', async () => {
+    const q = respostaPresa({ interrupt: vi.fn(() => new Promise(() => {})) });
+    q.close = vi.fn(() => q.acabar());
+    const inicio = Date.now();
+    const { fim, parar, tipos } = await pararNoMeio(q);
+    parar();
+    expect(q.close).not.toHaveBeenCalled();
+    await fim;
+    expect(Date.now() - inicio).toBeGreaterThanOrEqual(900);
+    expect(q.interrupt).toHaveBeenCalledTimes(1);
+    expect(q.close).toHaveBeenCalledTimes(1);
+    expect(tipos()).toEqual(['text-delta', 'aborted']);
+    expect(sdk.chamadas[0].abortController.signal.aborted).toBe(true);
+  });
+
+  it('interrupcao recusada fecha na hora', async () => {
+    const q = respostaPresa({ interrupt: vi.fn(async () => { throw new Error('sem canal'); }) });
+    q.close = vi.fn(() => q.acabar());
+    const { fim, tipos } = await pararNoMeio(q);
+    await vi.waitFor(() => expect(q.close).toHaveBeenCalled(), { timeout: 500 });
+    await fim;
+    expect(tipos()).toEqual(['text-delta', 'aborted']);
+  });
+
+  it('parar na espera entre duas tentativas nao comeca a segunda', async () => {
+    const interrupt = vi.fn();
+    sdk.fabrica = () => ({ [Symbol.asyncIterator]: () => ({ next: async () => { throw new Error('529 overloaded'); } }), interrupt });
+    const h = host();
+    const p = turno();
+    const fim = tryStart(p, janela, h);
+    const s = h.sessions.get(p.sessionId) ?? await vi.waitFor(() => {
+      expect(h.sessions.has(p.sessionId)).toBe(true);
+      return h.sessions.get(p.sessionId);
+    });
+    await vi.waitFor(() => expect(sdk.chamadas).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 0));   // a falha ja virou espera
+    s.markAborted(); s.stop();
+    await fim;
+    expect(sdk.chamadas).toHaveLength(1);
+    expect(interrupt).not.toHaveBeenCalled();   // a tentativa que falhou ja acabou
+    expect(h.sendEvent.mock.calls.map((c) => c[2])).toEqual(['aborted']);
+  });
+
+  it('SDK sem interrupt: aborta pelo controlador', async () => {
+    const q = respostaPresa({});
+    const { fim, tipos } = await pararNoMeio(q);
+    expect(sdk.chamadas[0].abortController.signal.aborted).toBe(true);
+    q.acabar();
+    await fim;
+    expect(tipos()).toEqual(['text-delta', 'aborted']);
   });
 });
 

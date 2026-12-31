@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is
 loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project loosely follows [Semantic Versioning](https://semver.org).
 
+## [7.1.3](https://github.com/nipscernlab/aurora/compare/v7.1.2...v7.1.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **ai:** stop a Claude answer when the user asks ([#422](https://github.com/nipscernlab/aurora/issues/422)) ([6d8fdd1](https://github.com/nipscernlab/aurora/commit/6d8fdd1568ba80142f3d34aeb0e8448747d74b1c))
+* **deps:** update Claude Code to 2.1.358, the version of its SDK ([#421](https://github.com/nipscernlab/aurora/issues/421)) ([7758aee](https://github.com/nipscernlab/aurora/commit/7758aee0acfa09e1dba36b6eba18c7ea4629d3aa))
+* **deps:** update js-yaml to 4.3.3 ([#413](https://github.com/nipscernlab/aurora/issues/413)) ([74a968a](https://github.com/nipscernlab/aurora/commit/74a968a993a13907bb3e619ba6a94c64217d076b))
+* **deps:** update the Codex CLI to 0.180.0, the version of its SDK ([#411](https://github.com/nipscernlab/aurora/issues/411)) ([a489449](https://github.com/nipscernlab/aurora/commit/a489449c206fba1f4bd6afc602b05b2c266f863e))
+
 ## [7.1.2](https://github.com/nipscernlab/aurora/compare/v7.1.1...v7.1.2) (2026-12-29)
 
 

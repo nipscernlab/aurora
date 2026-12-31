@@ -45,6 +45,17 @@ describe('catalogo de componentes', () => {
     expect(new Set(chaves).size).toBe(chaves.length);
   });
 
+  it('toda dependencia declarada existe no catalogo, e nenhuma depende de outra', () => {
+    // A instalacao traz as dependencias diretas, um nivel so.
+    for (const c of COMPONENTES) {
+      for (const d of c.depende || []) {
+        expect(obter(d), `${c.chave} depende de ${d}`).toBeTruthy();
+        expect(obter(d).depende).toBeUndefined();
+      }
+    }
+    expect(obter('surfer').depende).toEqual(['gtkwave']);
+  });
+
   it('so o YANC e essencial: e o unico que viaja no instalador', () => {
     // A cadeia de compilacao NAO e essencial de proposito. Sao 955 MB em
     // disco, mais da metade do instalador, e mante-la dentro seria nao ter

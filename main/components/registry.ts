@@ -72,6 +72,8 @@ export interface Componente {
   downloadMB: number;
   essencial: boolean;
   requerParaCompilar?: boolean;
+  /** Os componentes de que este usa arquivos: instalar este instala os que faltam. */
+  depende?: string[];
   script: string | null;
   arquivosChave: string[];
   icone: string;
@@ -185,7 +187,7 @@ export const COMPONENTES: Componente[] = [
     chave: 'gtkwave',
     icone: 'GTKWave_logo.svg',
     nome: 'GTKWave',
-    resumo: 'O visualizador de formas de onda clássico, em janela própria.',
+    resumo: 'O visualizador de formas de onda clássico, em janela própria. O Surfer também usa arquivos dele.',
     sentinela: 'Packages/gtkwave-nipscern/gtkwave.exe',
     arquivosChave: ['Packages/gtkwave-nipscern/fst2vcd.exe'],
     tamanhoMB: 88,
@@ -199,12 +201,16 @@ export const COMPONENTES: Componente[] = [
     chave: 'surfer',
     icone: 'Surfer_logo.svg',
     nome: 'Surfer',
-    resumo: 'O visualizador de formas de onda embutido, dentro da AURORA.',
+    resumo: 'O visualizador de formas de onda embutido, dentro da AURORA. Usa um conversor do GTKWave, que é baixado junto quando falta.',
     sentinela: 'Packages/surfer/surfer-aurora.exe',
     arquivosChave: [],
     tamanhoMB: 43,
     downloadMB: 16,
     essencial: false,
+    // O layout automatico sai do cabecalho da onda, e quem o extrai e o
+    // fst2vcd.exe, que so vem no pacote do GTKWave. Sem ele a onda abria sem
+    // sinal nenhum na tela (#423).
+    depende: ['gtkwave'],
     script: 'download-surfer.js',
     versao: 'v0.7.0-nips.10',
     carimbo: 'Packages/surfer/.aurora-version',
@@ -312,6 +318,20 @@ export function estaInstalado(chave: string): boolean {
 
   memoria.set(chave, { quando: agora, presente });
   return presente;
+}
+
+/**
+ * As dependências deste componente que não estão instaladas.
+ */
+export function dependenciasQueFaltam(chave: string): string[] {
+  return (PORCHAVE.get(chave)?.depende || []).filter((d) => !estaInstalado(d));
+}
+
+/**
+ * Algum componente instalado usa arquivos deste?
+ */
+export function usadoPorInstalado(chave: string): boolean {
+  return COMPONENTES.some((c) => c.depende?.includes(chave) && estaInstalado(c.chave));
 }
 
 /**

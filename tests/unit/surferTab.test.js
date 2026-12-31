@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const req = createRequire(import.meta.url);
@@ -49,7 +50,8 @@ const lancar = vi.fn((_bin, args) => {
   const de = (nome) => args[args.indexOf(nome) + 1];
   const srv = http.createServer((q, r) => {
     if (q.url === `/${de('--token')}/get_status`) {
-      r.end(JSON.stringify({ file_infos: [{ last_load_ok: true, reloading: false }] }));
+      r.setHeader('x-surver', '1');
+      r.end(JSON.stringify({ surfer_version: '0.7.0', file_infos: [{ last_load_ok: true, reloading: false }] }));
     } else if (q.url === `/${de('--token')}`) {
       r.setHeader('x-surver', '1');
       r.end('ONDA');
@@ -142,5 +144,90 @@ describe('surfer-tab:serve', () => {
     expect((await fetch(`${origin}/web/..%2F..%2Fsegredo`)).status).toBe(403);
     expect((await fetch(`${origin}/web/nao-ha.js`)).status).toBe(404);
     expect((await fetch(`${origin}/outra`)).status).toBe(404);
+  });
+});
+
+// #424: o Surfer so desenha quando algo pede, e o comando que carrega o layout
+// nao pede. A pagina que servimos pede por ele quando o layout chega.
+describe('o redesenho quando o layout chega', () => {
+  /** Roda o script da pagina com um navegador minimo e devolve o observador. */
+  function rodar(html, janelaDaPagina) {
+    const codigo = /<script>([\s\S]*?)<\/script>/.exec(html)[1];
+    let aoChegar;
+    let opcoes;
+    class PerformanceObserver {
+      constructor(fn) { aoChegar = fn; }
+      observe(o) { opcoes = o; }
+    }
+    vm.runInNewContext(codigo, { PerformanceObserver, URL, setTimeout: (fn) => fn(), window: janelaDaPagina });
+    return { opcoes, chegou: (...nomes) => aoChegar({ getEntries: () => nomes.map((name) => ({ name })) }) };
+  }
+
+  it('a pagina servida pede um desenho para o layout, e para mais nada', async () => {
+    const { origin } = new URL((await serve()).pageUrl);
+    const html = await (await fetch(`${origin}/web/index.html`)).text();
+    expect(html).toMatch(/<\/script>\n<\/body><\/html>$/);
+    const pagina = { id_of_name: vi.fn() };
+    const { opcoes, chegou } = rodar(html, pagina);
+    // buffered: um layout que chegou antes de o script rodar tambem conta.
+    expect(opcoes).toEqual({ type: 'resource', buffered: true });
+    chegou(`${origin}/srv/ab/get_status`, `${origin}/doc/1/startup.sucl`);
+    expect(pagina.id_of_name).not.toHaveBeenCalled();
+    chegou(`${origin}/layout/ab12`);
+    expect(pagina.id_of_name).toHaveBeenCalledWith('');
+  });
+
+  it('nao quebra se o Surfer ainda nao subiu, nem numa pagina sem </body>', () => {
+    const html = aba.comRedesenho('<canvas></canvas>');
+    expect(html.startsWith('<canvas></canvas><script>')).toBe(true);
+    expect(() => rodar(html, {}).chegou('http://127.0.0.1:1/layout/a')).not.toThrow();
+  });
+
+  it('os outros arquivos do pacote saem como estao no disco', async () => {
+    fs.writeFileSync(path.join(web, 'surfer.js'), 'export {};</body>');
+    const { origin } = new URL((await serve()).pageUrl);
+    expect(await (await fetch(`${origin}/web/surfer.js`)).text()).toBe('export {};</body>');
+  });
+});
+
+// A segunda metade do #424: carregar um estado faz o cliente esquecer qual
+// arquivo do servidor esta aberto, e uma resposta de situacao que chegasse
+// depois o fazia abrir a onda de novo, sem o layout.
+describe('a situacao do servidor depois do layout', () => {
+  const partes = async (extra) => {
+    const url = new URL((await serve(extra)).pageUrl);
+    const onde = url.searchParams.get('load_url');
+    return {
+      abrir: () => fetch(onde).then((r) => r.text()),
+      situacao: async () => {
+        const r = await fetch(`${onde}/get_status`);
+        // O cliente so aceita a resposta com os cabecalhos do surver.
+        expect(r.headers.get('x-surver')).toBe('1');
+        return r.json();
+      },
+      layout: () => fetch(url.searchParams.get('startup_commands').split(' ')[1]).then((r) => r.text()),
+    };
+  };
+
+  it('sai sem arquivos depois do estado, e volta a sair com eles se a pagina recomeca', async () => {
+    const { abrir, situacao, layout: pedirLayout } = await partes({ stateFile: layout });
+    await abrir();
+    expect((await situacao()).file_infos).toHaveLength(1);
+    await pedirLayout();
+    expect(await situacao()).toEqual({ surfer_version: '0.7.0', file_infos: [] });
+    await abrir();
+    expect((await situacao()).file_infos).toHaveLength(1);
+  });
+
+  it('um layout de comandos (.sucl) nao troca o estado, e nada muda', async () => {
+    const sucl = path.join(raiz, 'meu.sucl');
+    fs.writeFileSync(sucl, 'zoom_fit');
+    const { situacao, layout: pedirLayout } = await partes({ suclFile: sucl });
+    expect(await pedirLayout()).toBe('zoom_fit');
+    expect((await situacao()).file_infos).toHaveLength(1);
+  });
+
+  it('uma resposta que nao e JSON passa como veio', () => {
+    expect(aba.semArquivos('surver caiu')).toBe('surver caiu');
   });
 });

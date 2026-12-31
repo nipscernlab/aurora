@@ -134,16 +134,21 @@ const servers: Map<string,ServidorDaAba> = new Map();
  * A aba entra aqui para o primeiro pedido da onda poder avisar o renderer de
  * que os bytes chegaram, que e o unico sinal honesto de "esta carregando" que
  * temos de fora do WASM do Surfer.
+ *
+ * `estadoEntregue` liga quando o cliente busca o estado (.surf.ron) da onda, e
+ * muda o que o proxy responde dali em diante (ver semArquivos).
  */
-const proxies: Map<string,{ base: string; tabId: string; }> = new Map();
+interface AlvoDoProxy { base: string; tabId: string; estadoEntregue: boolean }
+const proxies: Map<string, AlvoDoProxy> = new Map();
 
 /** Abas que ja avisaram que a onda foi servida, para avisar uma vez so. */
 const ondasServidas = new Set();
 
 /**
- * Layouts expostos: layoutId → caminho absoluto (.sucl ou .surf.ron).
+ * Layouts expostos: layoutId → caminho absoluto (.sucl ou .surf.ron), e o alvo
+ * do proxy da mesma aba quando o layout e um estado.
  */
-const layouts: Map<string,string> = new Map();
+const layouts: Map<string, { caminho: string; alvo: AlvoDoProxy | null }> = new Map();
 
 /**
  * Documentos servidos direto da memoria: id → texto. Carrega o arquivo de
@@ -170,7 +175,37 @@ function isSurferTabUrl(url: string) {
 }
 
 /**
- * Responde um arquivo estatico do bundle web.
+ * O script que entra na pagina do Surfer para ela redesenhar quando o layout
+ * chega.
+ *
+ * O Surfer so desenha quando algo pede. O `load_state_from_url` do nosso fork
+ * entrega o layout ao programa e nao pede desenho (os outros dois comandos do
+ * startup pedem, porque ligam a barra de progresso), entao a aba ficava na tela
+ * de boas-vindas ate o mouse passar por cima (#424). `id_of_name` e a funcao
+ * que a pagina ja exporta e que pede um desenho sem mudar nada: consulta um
+ * nome que nao existe.
+ *
+ * O pedido se repete porque o navegador avisa que o arquivo chegou antes de o
+ * WASM terminar de le-lo, e o tempo dessa leitura cresce com o layout. Pedir
+ * um desenho a mais nao custa nada que se veja.
+ */
+export const REDESENHAR_COM_O_LAYOUT = `<script>
+new PerformanceObserver((lista) => {
+  if (!lista.getEntries().some((e) => new URL(e.name).pathname.startsWith('/layout/'))) return;
+  for (const ms of [0, 100, 300, 1000, 3000]) setTimeout(() => window.id_of_name?.(''), ms);
+}).observe({ type: 'resource', buffered: true });
+</script>
+`;
+
+/** A pagina do pacote com o script acima, antes do fim do corpo. */
+export function comRedesenho(html: string): string {
+  const fim = html.lastIndexOf('</body>');
+  return fim < 0 ? html + REDESENHAR_COM_O_LAYOUT : html.slice(0, fim) + REDESENHAR_COM_O_LAYOUT + html.slice(fim);
+}
+
+/**
+ * Responde um arquivo estatico do bundle web. A pagina sai com o script do
+ * redesenho; o resto sai como esta no disco.
  */
 function serveWebFile(rel: string, res: import('http').ServerResponse) {
   const root = webRoot();
@@ -185,8 +220,26 @@ function serveWebFile(rel: string, res: import('http').ServerResponse) {
       'Content-Security-Policy': SURFER_CSP,
       'Cache-Control': 'no-store',
     });
-    res.end(body);
+    res.end(target === path.join(root, 'index.html') ? comRedesenho(body.toString('utf8')) : body);
   }).catch(() => { res.writeHead(404); res.end('Not found'); });
+}
+
+/**
+ * A resposta de get_status sem a lista de arquivos.
+ *
+ * O cliente do Surfer pergunta a situacao do servidor a cada 250 ms enquanto le
+ * a onda, e a ultima resposta pode chegar depois do layout. Carregar um estado
+ * troca o estado inteiro do cliente, inclusive a lembranca de qual arquivo do
+ * servidor esta aberto; com a lembranca vazia e um arquivo na lista, ele abre
+ * esse arquivo de novo, do zero, e o layout some (#424). Com a lista vazia ele
+ * nao faz nada, que e o certo: a onda ja esta aberta.
+ */
+export function semArquivos(status: string): string {
+  try {
+    return JSON.stringify({ ...JSON.parse(status), file_infos: [] });
+  } catch (_) {
+    return status;
+  }
 }
 
 /**
@@ -198,6 +251,9 @@ function serveProxy(proxyId: string, rest: string, res: import('http').ServerRes
   const alvo = proxies.get(proxyId);
   if (!alvo) { res.writeHead(404); res.end('Unknown proxy'); return; }
   const { base, tabId } = alvo;
+  // O endereco da onda sem mais nada e o primeiro pedido de quem abre: a pagina
+  // recomecou (um iframe que muda de lugar recarrega), e precisa da lista.
+  if (!rest) alvo.estadoEntregue = false;
   const upstream = `${base}${rest}`;
   http.get(upstream, (up) => {
     // Os headers do surver passam adiante: o cliente identifica um surver
@@ -205,6 +261,19 @@ function serveProxy(proxyId: string, rest: string, res: import('http').ServerRes
     // regrediria para "arquivo estatico" e o protocolo incremental sumiria.
     const headers = { ...up.headers, 'content-security-policy': SURFER_CSP };
     delete headers['access-control-allow-origin']; // mesma origem, sem CORS
+    if (rest === '/get_status') {
+      let corpo = '';
+      up.setEncoding('utf8');
+      up.on('data', (c) => { corpo += c; });
+      up.on('end', () => {
+        // Conferido aqui, e nao quando o pedido entrou: o estado pode ter saido
+        // enquanto o surver respondia.
+        delete headers['content-length'];
+        res.writeHead(up.statusCode || 502, headers);
+        res.end(alvo.estadoEntregue ? semArquivos(corpo) : corpo);
+      });
+      return;
+    }
     res.writeHead(up.statusCode || 502, headers);
     // O cliente WASM buscou a onda por aqui: quando a resposta termina, os
     // bytes estao com ele e o que falta e so o desenho. E a deixa para a aba
@@ -299,7 +368,8 @@ function ensureHttpServer(): Promise<string> {
         if (p.startsWith('/layout/')) {
           const found = layouts.get(p.slice('/layout/'.length));
           if (!found) { res.writeHead(404); res.end('Layout not registered'); return; }
-          fs.promises.readFile(found).then((body) => {
+          if (found.alvo) found.alvo.estadoEntregue = true;
+          fs.promises.readFile(found.caminho).then((body) => {
             res.writeHead(200, {
               'Content-Type': 'text/plain; charset=utf-8',
               'Content-Security-Policy': SURFER_CSP,
@@ -444,7 +514,8 @@ function register() {
       const proxyId = crypto.randomBytes(8).toString('hex');
       const entrada: ServidorDaAba = { child, proxyId, docIds: [], layoutIds: [], saveId: null };
       servers.set(tabId, entrada);
-      proxies.set(proxyId, { base: `http://127.0.0.1:${port}/${token}`, tabId });
+      const alvo: AlvoDoProxy = { base: `http://127.0.0.1:${port}/${token}`, tabId, estadoEntregue: false };
+      proxies.set(proxyId, alvo);
       // Servidor novo, onda por carregar de novo: o aviso de "chegou" vale
       // outra vez, senao recompilar deixaria a aba com o indicador preso.
       ondasServidas.delete(tabId);
@@ -485,12 +556,12 @@ function register() {
       }
       if (suclFile && fs.existsSync(suclFile)) {
         const layoutId = crypto.randomBytes(8).toString('hex');
-        layouts.set(layoutId, suclFile);
+        layouts.set(layoutId, { caminho: suclFile, alvo: null });
         entrada.layoutIds.push(layoutId);
         startup.push(`run_command_file_from_url ${base}/layout/${layoutId}`);
       } else if (stateFile && fs.existsSync(stateFile)) {
         const layoutId = crypto.randomBytes(8).toString('hex');
-        layouts.set(layoutId, stateFile);
+        layouts.set(layoutId, { caminho: stateFile, alvo });
         entrada.layoutIds.push(layoutId);
         startup.push(`load_state_from_url ${base}/layout/${layoutId}`);
       }

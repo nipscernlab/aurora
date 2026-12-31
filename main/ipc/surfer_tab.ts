@@ -1,6 +1,5 @@
-// @ts-check
 /**
- * surfer_tab.js: o Surfer dentro de uma aba do editor.
+ * surfer_tab.ts: o Surfer dentro de uma aba do editor.
  *
  * COMO FUNCIONA
  * -------------
@@ -46,20 +45,20 @@
  * cumpre o mesmo papel na porta do nosso servidor.
  */
 
-'use strict';
+import type { ChildProcess } from 'node:child_process';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import fs from 'node:fs';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { ipcMain, BrowserWindow } from 'electron';
+import log from 'electron-log';
 
-const path = require('path');
-const fs = require('fs');
-const http = require('http');
-const crypto = require('crypto');
-const { ipcMain, BrowserWindow } = require('electron');
-const log = require('electron-log');
-
-const { componentsPath } = require('../paths');
-const { isAllowed } = require('../compile/binary_allowlist');
-const { spawnTracked } = require('../process_registry');
-const { killProcessSilently } = require('../utils');
-const { surferBootDeadlineMs } = require('../net/timeouts');
+import { componentsPath } from '../paths.js';
+import { isAllowed } from '../compile/binary_allowlist.js';
+import { spawnTracked } from '../process_registry.js';
+import { killProcessSilently } from '../utils.js';
+import { surferBootDeadlineMs } from '../net/timeouts.js';
 
 /** Raiz do bundle web do Surfer (cliente WASM). */
 function webRoot() {
@@ -96,9 +95,8 @@ const SURFER_CSP = [
 
 /**
  * So o que um bundle trunk contem de verdade, mais os layouts.
- * @type {Record<string, string>}
  */
-const MIME = {
+const MIME: Record<string,string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.wasm': 'application/wasm',
@@ -117,71 +115,64 @@ const MIME = {
  * `docIds` e `layoutIds` existem porque inlineDocs e layouts cresciam a cada
  * serve e nunca encolhiam: recompilar com a aba aberta acumulava texto na
  * memoria do main ate a IDE fechar.
- * @typedef {{
- *   child: import('child_process').ChildProcess,
- *   proxyId: string,
- *   docIds: string[],
- *   layoutIds: string[],
- *   saveId: string | null,
- * }} ServidorDaAba
  */
+interface ServidorDaAba {
+  child: ChildProcess;
+  proxyId: string;
+  docIds: string[];
+  layoutIds: string[];
+  saveId: string | null;
+}
 
 /**
  * Surfers headless vivos: tabId → ServidorDaAba.
- * @type {Map<string, ServidorDaAba>}
  */
-const servers = new Map();
+const servers: Map<string,ServidorDaAba> = new Map();
 
 /**
  * Alvos do proxy: proxyId → { base do surver, aba a que ele pertence }.
  * A aba entra aqui para o primeiro pedido da onda poder avisar o renderer de
  * que os bytes chegaram, que e o unico sinal honesto de "esta carregando" que
  * temos de fora do WASM do Surfer.
- * @type {Map<string, { base: string, tabId: string }>}
  */
-const proxies = new Map();
+const proxies: Map<string,{ base: string; tabId: string; }> = new Map();
 
 /** Abas que ja avisaram que a onda foi servida, para avisar uma vez so. */
 const ondasServidas = new Set();
 
 /**
  * Layouts expostos: layoutId → caminho absoluto (.sucl ou .surf.ron).
- * @type {Map<string, string>}
  */
-const layouts = new Map();
+const layouts: Map<string,string> = new Map();
 
 /**
  * Documentos servidos direto da memoria: id → texto. Carrega o arquivo de
  * comandos de startup composto por launch e os decode maps (trad_*.txt), que
  * chegam do renderer como {name, content} e nunca tocam o disco.
- * @type {Map<string, string>}
  */
-const inlineDocs = new Map();
+const inlineDocs: Map<string,string> = new Map();
 
 /**
  * Alvos de salvamento de estado: saveId → { path, tabId }. O cliente WASM
  * POSTa o .surf.ron aqui (comando state_save_url_set do fork) e o main grava
  * no projeto e avisa o renderer, que registra o layout como ativo.
- * @type {Map<string, { path: string, tabId: string }>}
  */
-const saveTargets = new Map();
+const saveTargets: Map<string,{ path: string; tabId: string; }> = new Map();
 
 /** Origem do servidor local (http://127.0.0.1:porta), '' enquanto nao subiu.
  * O Server em si nao precisa de referencia: vive ate o processo main morrer,
  * e derrubar a IDE derruba a porta junto. */
 let origin = '';
 
-/** True para qualquer URL servida pelo nosso servidor local. @param {string} url */
-function isSurferTabUrl(url) {
+/** True para qualquer URL servida pelo nosso servidor local. */
+function isSurferTabUrl(url: string) {
   return !!origin && typeof url === 'string' && url.startsWith(`${origin}/`);
 }
 
 /**
  * Responde um arquivo estatico do bundle web.
- * @param {string} rel
- * @param {import('http').ServerResponse} res
  */
-function serveWebFile(rel, res) {
+function serveWebFile(rel: string, res: import('http').ServerResponse) {
   const root = webRoot();
   const target = path.resolve(root, rel);
   // path.resolve ja colapsou qualquer `..`; isto barra sair da raiz.
@@ -202,11 +193,8 @@ function serveWebFile(rel, res) {
  * Repassa uma requisicao ao surver da aba. So GET (e tudo que o protocolo do
  * surver usa) e so para o alvo REGISTRADO — o cliente nunca escolhe host nem
  * porta, so o resto do caminho depois do id.
- * @param {string} proxyId
- * @param {string} rest
- * @param {import('http').ServerResponse} res
  */
-function serveProxy(proxyId, rest, res) {
+function serveProxy(proxyId: string, rest: string, res: import('http').ServerResponse) {
   const alvo = proxies.get(proxyId);
   if (!alvo) { res.writeHead(404); res.end('Unknown proxy'); return; }
   const { base, tabId } = alvo;
@@ -238,8 +226,8 @@ function serveProxy(proxyId, rest, res) {
   });
 }
 
-/** Sobe o servidor local uma unica vez. @returns {Promise<string>} a origem */
-function ensureHttpServer() {
+/** Sobe o servidor local uma unica vez. Devolve a origem. */
+function ensureHttpServer(): Promise<string> {
   if (origin) return Promise.resolve(origin);
   return new Promise((resolve, reject) => {
     const srv = http.createServer((req, res) => {
@@ -256,8 +244,7 @@ function ensureHttpServer() {
           const id = p.slice('/savestate/'.length).split('/')[0];
           const target = saveTargets.get(id);
           if (!target) { res.writeHead(404); res.end('Unknown save target'); return; }
-          /** @type {Buffer[]} */
-          const chunks = [];
+          const chunks: Buffer[] = [];
           let size = 0;
           req.on('data', (c) => {
             size += c.length;
@@ -324,14 +311,14 @@ function ensureHttpServer() {
         }
         res.writeHead(404); res.end('Not found');
       } catch (e) {
-        log.warn('[surfer-tab] request invalida:', e?.message || e);
+        log.warn('[surfer-tab] request invalida:', (e as Error | null)?.message || e);
         res.writeHead(400); res.end('Bad request');
       }
     });
     srv.once('error', reject);
     // Porta efemera SO em 127.0.0.1: nada disto e visivel na rede.
     srv.listen(0, '127.0.0.1', () => {
-      const addr = /** @type {import('net').AddressInfo} */ (srv.address());
+      const addr = srv.address() as AddressInfo;
       origin = `http://127.0.0.1:${addr.port}`;
       log.info('[surfer-tab] servidor local em', origin);
       resolve(origin);
@@ -340,12 +327,12 @@ function ensureHttpServer() {
 }
 
 /** Uma porta livre para o surver, entregue pelo sistema. */
-function freePort() {
+function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = http.createServer();
     srv.once('error', reject);
     srv.listen(0, '127.0.0.1', () => {
-      const addr = /** @type {import('net').AddressInfo} */ (srv.address());
+      const addr = srv.address() as AddressInfo;
       srv.close(() => resolve(addr.port));
     });
   });
@@ -355,10 +342,8 @@ function freePort() {
  * Espera o surver responder com a onda carregada. O get_status devolve
  * last_load_ok por arquivo; sem essa espera o iframe abriria antes do parse e
  * mostraria erro de conexao em vez de barra de progresso.
- * @param {number} port @param {string} token @param {number} timeoutMs
- * @returns {Promise<{ok: boolean, error?: string}>}
  */
-function waitForServer(port, token, timeoutMs) {
+function waitForServer(port: number, token: string, timeoutMs: number): Promise<{ ok: boolean; error?: string; }> {
   const deadline = Date.now() + timeoutMs;
   return new Promise((resolve) => {
     const tick = () => {
@@ -394,8 +379,8 @@ function waitForServer(port, token, timeoutMs) {
   });
 }
 
-/** Derruba o surver de uma aba e revoga os ids dela. @param {string} tabId */
-async function stopServer(tabId) {
+/** Derruba o surver de uma aba e revoga os ids dela. */
+async function stopServer(tabId: string) {
   const entry = servers.get(tabId);
   if (!entry) return;
   servers.delete(tabId);
@@ -457,8 +442,7 @@ function register() {
         windowsHide: true,
       });
       const proxyId = crypto.randomBytes(8).toString('hex');
-      /** @type {ServidorDaAba} */
-      const entrada = { child, proxyId, docIds: [], layoutIds: [], saveId: null };
+      const entrada: ServidorDaAba = { child, proxyId, docIds: [], layoutIds: [], saveId: null };
       servers.set(tabId, entrada);
       proxies.set(proxyId, { base: `http://127.0.0.1:${port}/${token}`, tabId });
       // Servidor novo, onda por carregar de novo: o aviso de "chegou" vale
@@ -541,4 +525,4 @@ function register() {
   ipcMain.handle('surfer-tab:available', () => hasWebBundle());
 }
 
-module.exports = { register, isSurferTabUrl };
+export { register, isSurferTabUrl };

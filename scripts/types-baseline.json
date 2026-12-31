@@ -5,8 +5,5 @@
   "main/ipc/search_worker.js": {
     "TS18047": 2,
     "TS2304": 1
-  },
-  "main/ipc/surfer_tab.js": {
-    "TS2339": 1
   }
 }

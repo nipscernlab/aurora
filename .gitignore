@@ -370,6 +370,8 @@ main/windows.js
 main/docs/busca.js
 main/ipc/git_parse.js
 main/ipc/files.js
+main/ipc/surfer_tab.js
+main/components/ia.js
 
 # --- LaTeX build artefacts (docs/) ---
 # The .tex sources AND the built main.pdf are tracked on purpose — the PDF is

@@ -14,7 +14,7 @@
 // update is not grouped, and the two packages of a pair are published some
 // minutes apart.
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -32,5 +32,31 @@ describe('AI CLI and SDK versions', () => {
     it('the Claude SDK was made for the Claude Code that is installed', () => {
         const asked = installed('@anthropic-ai/claude-agent-sdk').claudeCodeVersion;
         expect(asked, FIX).toBe(installed('@anthropic-ai/claude-code').version);
+    });
+});
+
+// The Components page says how much each CLI downloads and takes on disk. The
+// numbers lived in the page's code and stayed behind when the pinned versions
+// moved (#426): 90 MB on the card, 169 MB on the wire.
+describe('AI CLI sizes', () => {
+    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, 'main', 'ai', 'cli_manifest.json'), 'utf8'));
+    const entries = ['claude', 'codex'].map((kind) => [kind, manifest[kind].platforms['win32:x64']]);
+    const howTo = (e) => `Measure ${e.pkg} ${e.version} and write both sizes, in millions of bytes, and medidoEm in `
+        + `main/ai/cli_manifest.json. Download: \`curl -s -r 0-0 -D - -o NUL ${e.tarball}\`, the total in `
+        + 'Content-Range. Disk: the size of the package folder in node_modules.';
+    const sizeOf = (dir) => readdirSync(dir, { withFileTypes: true }).reduce((sum, item) => {
+        const file = join(dir, item.name);
+        return sum + (item.isDirectory() ? sizeOf(file) : statSync(file).size);
+    }, 0);
+
+    it.each(entries)('%s: measured at the pinned version', (_kind, entry) => {
+        expect(entry.medidoEm, howTo(entry)).toBe(entry.version);
+        expect(entry.downloadMB).toBeGreaterThan(0);
+    });
+
+    // The platform package is an optional dependency, installed only on Windows.
+    it.skipIf(process.platform !== 'win32').each(entries)('%s: the disk size is the real one', (_kind, entry) => {
+        const real = sizeOf(join(REPO_ROOT, 'node_modules', entry.pkg)) / 1e6;
+        expect(Math.abs(real - entry.tamanhoMB), `${real.toFixed(1)} MB on disk. ${howTo(entry)}`).toBeLessThan(1);
     });
 });

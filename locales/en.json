@@ -145,6 +145,10 @@
   },
   "fileTree": {
     "importedSection": "Imported",
+    "empty": {
+      "title": "No synthesizable files",
+      "hint": "Drag and drop .v or .py files here"
+    },
     "crud": {
       "newFile": "New File...",
       "newFolder": "New Folder...",

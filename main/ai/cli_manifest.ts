@@ -30,6 +30,8 @@
  * To bump a CLI: `npm i <base-package>@<ver>` and run
  * `node scripts/sync-cli-manifest.js`, which rewrites the version and the
  * per-platform integrity in the .json from package.json + package-lock.json.
+ * Then measure the two sizes: tests/unit/aiCliPin.test.js fails until they are
+ * of the new version, and says how.
  *
  * Compilado por `tsc` (npm run build:ts) num cli_manifest.js ao lado, e esse
  * .js que o runtime carrega.
@@ -49,6 +51,12 @@ export interface PlatformEntry {
   tarball: string;
   /** Subresource-Integrity string ("sha512-..."). */
   integrity: string;
+  /** Size of the .tgz, in millions of bytes: what the Components page says it downloads. */
+  downloadMB: number;
+  /** Size of the extracted package, in millions of bytes. */
+  tamanhoMB: number;
+  /** The `version` the two sizes were measured at; a test fails when it is another one. */
+  medidoEm: string;
   /** Executable path inside the extracted root (POSIX-relative). */
   exe: string;
   /** ripgrep dir inside the extracted root, or null. */

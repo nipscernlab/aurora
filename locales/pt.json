@@ -145,6 +145,10 @@
   },
   "fileTree": {
     "importedSection": "Importados",
+    "empty": {
+      "title": "Nenhum arquivo sintetizável",
+      "hint": "Arraste e solte arquivos .v ou .py aqui"
+    },
     "crud": {
       "newFile": "Novo Arquivo...",
       "newFolder": "Nova Pasta...",

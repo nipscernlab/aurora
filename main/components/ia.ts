@@ -4,8 +4,8 @@
  * POR QUE ELES ENTRAM NO PAINEL
  * -----------------------------
  * Os dois CLIs ja eram baixados sob demanda (main/ai/cli_downloader.js), no
- * primeiro turno que a pessoa roda contra cada um: sao 90 e 132 MB de download,
- * 287 e 370 MB em disco, e nao ha razao para um aluno que so compila C± ter
+ * primeiro turno que a pessoa roda contra cada um: sao centenas de megabytes
+ * cada um, no download e no disco, e nao ha razao para um aluno que so compila C± ter
  * isso na maquina. O que faltava era a pessoa ENXERGAR: o download acontecia
  * escondido atras do primeiro prompt, nao aparecia em lugar nenhum como
  * instalado, nao tinha botao para remover, e uma versao antiga ficava no disco
@@ -35,6 +35,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import downloader from '../ai/cli_downloader.js';
+import { MANIFEST } from '../ai/cli_manifest.js';
 
 // O localizador so e carregado ao remover, como era com o require no lugar.
 const requireTarde = createRequire(__filename);
@@ -55,21 +56,29 @@ interface ComponenteIA {
   icone: string;
 }
 
+/**
+ * Os tamanhos moram no manifesto, ao lado da versao em que foram medidos. Aqui
+ * eles eram numeros fixos, e o cartao continuou anunciando os da versao antiga
+ * depois de a versao fixada mudar (#426). So ha pacote para esta plataforma.
+ */
+function tamanhos(chave: 'claude' | 'codex'): { tamanhoMB: number; downloadMB: number } {
+  const { tamanhoMB, downloadMB } = MANIFEST[chave].platforms['win32:x64'];
+  return { tamanhoMB, downloadMB };
+}
+
 const CATALOGO: ComponenteIA[] = [
   {
     chave: 'claude',
     nome: 'Claude Code',
     resumo: 'O agente de programação da Anthropic, usado pela Aurora Intelligence no modo Claude Code.',
-    tamanhoMB: 287,
-    downloadMB: 90,
+    ...tamanhos('claude'),
     icone: 'ai_claude.svg',
   },
   {
     chave: 'codex',
     nome: 'Codex',
     resumo: 'O agente de programação da OpenAI, usado pela Aurora Intelligence no modo Codex.',
-    tamanhoMB: 370,
-    downloadMB: 132,
+    ...tamanhos('codex'),
     icone: 'ai_codex.svg',
   },
 ];
@@ -128,7 +137,7 @@ function diagnosticar(chave: 'claude'|'codex'): { chave: string; estado: 'ok'|'a
   // pasta (o Codex mudou o dele na 0.147.0), e e a lista `exeLegado` do
   // manifesto que lembra quais. Procurando so pelo caminho atual, o cache de
   // uma release anterior lia como ausente, e o painel oferecia um download
-  // novo em vez de uma atualizacao, com 370 MB da versao velha ainda no disco.
+  // novo em vez de uma atualizacao, com centenas de megabytes da versao velha ainda no disco.
   const relativos = [ip.entry.exe, ...(ip.entry.exeLegado || [])].map((r) => r.split('/'));
   const antiga = pastasDoCache(chave)
     .find((p) => relativos.some((rel) => existe(path.join(p.pasta, ...rel))));

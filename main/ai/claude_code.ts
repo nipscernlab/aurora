@@ -25,6 +25,7 @@
  */
 
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -72,6 +73,7 @@ type Sessao = {
 /** O claudeAiOauth do .credentials.json, no que interessa aqui. */
 type Credenciais = {
   accessToken?: string;
+  refreshToken?: string;
   subscriptionType?: string;
   rateLimitTier?: string;
   expiresAt?: number | string;
@@ -145,6 +147,39 @@ function readCredentials(): Credenciais | null {
   }
 }
 
+/**
+ * O login que a CLI recusou num turno, pela impressao digital dele; null quando
+ * nenhum foi recusado.
+ *
+ * O arquivo de credenciais continua no lugar quando o login vence e nao da mais
+ * para renovar, entao a presenca dele nao basta para dizer "conectado" (#425).
+ * O `expiresAt` tambem nao serve: ele e do token de acesso, que a CLI renova
+ * sozinha. Quem sabe e o turno. A impressao digital e o que faz um login novo
+ * valer na hora, sem ninguem avisar.
+ */
+let loginRecusado: string | null = null;
+
+function impressaoDoLogin(creds: Credenciais): string {
+  return createHash('sha256').update(`${creds.accessToken}|${creds.refreshToken}`).digest('hex');
+}
+
+/** Ha um login no disco, e a CLI nao o recusou? */
+function temLogin(creds: Credenciais | null): boolean {
+  return !!(creds && creds.accessToken) && impressaoDoLogin(creds) !== loginRecusado;
+}
+
+/** Como a CLI comeca a frase quando nao consegue entrar com o login que tem. */
+const LOGIN_RECUSADO = /\b(failed to authenticate|not logged in|authentication_failed)\b/i;
+
+/** O aviso de login, com o caminho do executavel: `claude` pode nao estar no PATH. */
+function avisoDeLogin(abertura: string, exe: string): string {
+  return `${abertura} Open a terminal (PowerShell or cmd), run\n\n`
+    // Como codigo: o balao desenha Markdown, e la a barra invertida do
+    // caminho seria lida como escape.
+    + `\`"${exe}" auth login\`\n\n`
+    + 'and finish the sign-in in the browser. Then open the model menu and click re-check.';
+}
+
 function execFileText(binPath: string, args: string[], timeoutMs = 6000): Promise<string> {
   // Same shim issue as spawn(): `.cmd` files require an explicit cmd.exe
   // invocation on Node >= 20.12. Without this, `claude --version` would
@@ -181,7 +216,7 @@ export async function detect(): Promise<{
     return {
       installed: false,
       downloadable: cliDownloader.isDownloadable('claude'),
-      authed: !!(creds && creds.accessToken),
+      authed: temLogin(creds),
     };
   }
 
@@ -195,7 +230,7 @@ export async function detect(): Promise<{
     installed: true,
     path: bin.exe,
     version,
-    authed: !!(creds && creds.accessToken),
+    authed: temLogin(creds),
     plan: (creds && creds.subscriptionType) || null,
     rateLimitTier: (creds && creds.rateLimitTier) || null,
     expiresAt: expiresAt || null,
@@ -217,7 +252,24 @@ export function getUsage() {
 //  Chat
 // ---------------------------------------------------------------------------
 
-function sendEvent(webContents: Janela, sessionId: string, type: string, data?: Record<string, unknown> | null): void {
+/**
+ * O que o turno conta sobre o login. Uma recusa marca o login do disco e troca
+ * a frase da CLI, que manda rodar `claude auth login` sem o caminho, pela nossa;
+ * um turno que termina bem desfaz a marca. Os dois motores passam por aqui.
+ */
+function conferirLogin(type: string, data?: Record<string, unknown> | null): Record<string, unknown> | null | undefined {
+  if (type === 'finish') loginRecusado = null;
+  if (type !== 'error' || !LOGIN_RECUSADO.test(String(data?.message))) return data;
+  const creds = readCredentials();
+  const bin = resolveBinary();
+  if (!creds || !bin) return data;
+  log.warn('[ai.claude-code] login refused:', data?.message);
+  loginRecusado = impressaoDoLogin(creds);
+  return { ...data, message: avisoDeLogin('Your Claude login has expired or was revoked.', bin.exe) };
+}
+
+function sendEvent(webContents: Janela, sessionId: string, type: string, dados?: Record<string, unknown> | null): void {
+  const data = conferirLogin(type, dados);
   if (!webContents || webContents.isDestroyed()) return;
   try {
     webContents.send('ai:chat-event', { sessionId, type, ...(data || {}) });
@@ -402,11 +454,7 @@ export async function start(payload: PedidoDoTurno | null | undefined, webConten
 
   if (!logado) {
     sendEvent(webContents, sessionId, 'error', {
-      message: 'Claude Code is not signed in. Open a terminal (PowerShell or cmd), run\n\n'
-        // Como codigo: o balao desenha Markdown, e la a barra invertida do
-        // caminho seria lida como escape.
-        + `\`"${bin.exe}" auth login\`\n\n`
-        + 'and finish the sign-in in the browser. Then open the model menu and click re-check.',
+      message: avisoDeLogin('Claude Code is not signed in.', bin.exe),
     });
     return;
   }

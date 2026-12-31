@@ -576,3 +576,63 @@ describe('fora do Windows', () => {
     expect(cc.abort('vazia')).toBe(false);
   });
 });
+
+// #425: o arquivo de credenciais fica no disco quando o login vence de vez, e o
+// menu dizia "conectado" depois de o turno ter falhado por isso.
+describe('login vencido', () => {
+  const VENCIDO = 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again';
+  const agora = async () => (await cc.detect()).authed;
+
+  /** Um turno pelo SDK que so manda este evento. */
+  async function turnoQueManda(tipo, dados) {
+    agente.tryStart.mockImplementationOnce(async (p, w, ctx) => { ctx.sendEvent(w, p.sessionId, tipo, dados); return true; });
+    await cc.start(turno(), janela);
+  }
+
+  beforeEach(() => {
+    local.locateClaude.mockReturnValue(binario);
+    logar({ accessToken: 'velho', refreshToken: 'r1' });
+  });
+
+  it('a recusa muda o menu para "sem login" e da o comando com o caminho', async () => {
+    expect(await agora()).toBe(true);
+    await turnoQueManda('error', { message: `Claude Code failed: Error: ${VENCIDO}` });
+    expect(ultimo('error').message).toMatch(/^Your Claude login has expired or was revoked\./);
+    expect(ultimo('error').message).toContain('`"C:\\fake\\claude.exe" auth login`');
+    expect(await agora()).toBe(false);
+    // Sem o binario no disco, a resposta e a mesma.
+    local.locateClaude.mockReturnValue(null);
+    expect(await agora()).toBe(false);
+  });
+
+  it('um login novo vale na hora, e um turno que termina bem desfaz a marca', async () => {
+    await turnoQueManda('error', { message: VENCIDO });
+    logar({ accessToken: 'novo', refreshToken: 'r2' });
+    expect(await agora()).toBe(true);
+    logar({ accessToken: 'velho', refreshToken: 'r1' });
+    expect(await agora()).toBe(false);
+    await turnoQueManda('finish', { text: 'oi' });
+    expect(await agora()).toBe(true);
+  });
+
+  it('a CLI direta passa pelo mesmo lugar', async () => {
+    await cc.start(turno(), janela);
+    linha(spawns.at(-1).filho, { type: 'result', is_error: true, result: VENCIDO });
+    expect(ultimo('error').message).toMatch(/^Your Claude login has expired/);
+    expect(await agora()).toBe(false);
+    await turnoQueManda('finish', { text: 'oi' });
+  });
+
+  it('outro erro nao mexe no login, nem uma recusa sem nada no disco', async () => {
+    await turnoQueManda('error', { message: 'Claude Code stopped responding (no output). Please try again.' });
+    expect(ultimo('error').message).toMatch(/stopped responding/);
+    expect(await agora()).toBe(true);
+    agente.tryStart.mockImplementationOnce(async (p, w, ctx) => {
+      deslogar();
+      ctx.sendEvent(w, p.sessionId, 'error', { message: VENCIDO });
+      return true;
+    });
+    await cc.start(turno(), janela);
+    expect(ultimo('error').message).toBe(VENCIDO);
+  });
+});

@@ -48,7 +48,7 @@ updates:
       # checagem o comparava com o CLI, e o PR do CLI ficava parado, porque o
       # check-pinned-versions pede tambem o main/ai/cli_manifest.json, que o
       # Dependabot nao atualiza. Aconteceu no #408, corrigido a mao no #411.
-      # Hoje o tests/unit/codexPin.test.js reprova um PR so com o SDK.
+      # Hoje o tests/unit/aiCliPin.test.js reprova um PR so com o SDK.
       #
       # Juntos, o PR falha nessa checagem e espera alguem rodar
       # `node scripts/sync-cli-manifest.js` no ramo dele.
@@ -56,6 +56,13 @@ updates:
         patterns:
           - "@openai/codex"
           - "@openai/codex-sdk"
+      # O Claude vem no mesmo formato e teve o mesmo problema: o SDK 0.3.358,
+      # feito para o Claude Code 2.1.358, entrou sozinho no #415, e o #417, com
+      # o CLI, ficou parado pelo manifesto. O mesmo teste confere os dois pares.
+      claude:
+        patterns:
+          - "@anthropic-ai/claude-code"
+          - "@anthropic-ai/claude-agent-sdk"
     ignore:
       # monaco-editor esta pinado em 0.52.2 no package.json por um motivo
       # concreto: a 0.53.0 lanca excecao dentro do proprio
@@ -89,6 +96,15 @@ updates:
       # remover estas linhas, subir os dois juntos e abrir o modo Simular do
       # PRISM num design real. Patch e minor da 3.x continuam entrando.
       - dependency-name: "jquery"
+        update-types:
+          - "version-update:semver-major"
+
+      # js-yaml preso na 4.x pelo electron-updater, que atualiza a AURORA
+      # instalada e pede `^4.1.0`. O override do package.json acompanha a
+      # versao da raiz, entao subir a raiz para a 5 levaria o electron-updater
+      # junto, para uma versao que ele nao declara aceitar. Destravar quando
+      # ele aceitar a 5. Patch e minor da 4.x continuam entrando.
+      - dependency-name: "js-yaml"
         update-types:
           - "version-update:semver-major"
 

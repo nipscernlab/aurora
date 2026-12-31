@@ -42,6 +42,19 @@ updates:
         patterns:
           - "ai"
           - "@ai-sdk/*"
+      # O Codex vem em dois pacotes que tem de andar na mesma versao: o SDK
+      # declara o CLI na versao EXATA dele (codex-sdk 0.180.0 pede codex
+      # 0.180.0). Separados, o auto-merge levava o SDK sozinho, porque nenhuma
+      # checagem o compara com o CLI, e o PR do CLI ficava parado, porque o
+      # check-pinned-versions pede tambem o main/ai/cli_manifest.json, que o
+      # Dependabot nao atualiza. Aconteceu no #408, corrigido a mao no #411.
+      #
+      # Juntos, o PR falha nessa checagem e espera alguem rodar
+      # `node scripts/sync-cli-manifest.js` no ramo dele.
+      codex:
+        patterns:
+          - "@openai/codex"
+          - "@openai/codex-sdk"
     ignore:
       # monaco-editor esta pinado em 0.52.2 no package.json por um motivo
       # concreto: a 0.53.0 lanca excecao dentro do proprio

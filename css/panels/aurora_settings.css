@@ -1218,7 +1218,7 @@
    cartoes usam para se alinhar entre si.
    O tamanho ja foi a terceira coluna, e nao cabe nela: no cartao do MSYS o
    nome, "Necessario para compilar" e "download de 272 MB" somam mais que a
-   linha, e o selo cobria o tamanho (#426). Na linha propria ele cabe inteiro em
+   linha, e o selo cobria o tamanho (issue 426). Na linha propria ele cabe inteiro em
    qualquer lingua, e os cartoes ficam iguais entre si. Com o auto-fit, quando
    a janela e estreita e nao cabem duas colunas, o selo desce tambem, em todos
    os cartoes ao mesmo tempo, porque a conta e so da largura.

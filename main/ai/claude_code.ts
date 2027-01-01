@@ -25,7 +25,6 @@
  */
 
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -148,24 +147,21 @@ function readCredentials(): Credenciais | null {
 }
 
 /**
- * O login que a CLI recusou num turno, pela impressao digital dele; null quando
- * nenhum foi recusado.
+ * O login que a CLI recusou num turno; null quando nenhum foi recusado. So fica
+ * na memoria deste processo: nao vai para o log, para o disco nem para a tela.
  *
  * O arquivo de credenciais continua no lugar quando o login vence e nao da mais
  * para renovar, entao a presenca dele nao basta para dizer "conectado" (#425).
  * O `expiresAt` tambem nao serve: ele e do token de acesso, que a CLI renova
- * sozinha. Quem sabe e o turno. A impressao digital e o que faz um login novo
+ * sozinha. Quem sabe e o turno. Comparar os tokens e o que faz um login novo
  * valer na hora, sem ninguem avisar.
  */
-let loginRecusado: string | null = null;
-
-function impressaoDoLogin(creds: Credenciais): string {
-  return createHash('sha256').update(`${creds.accessToken}|${creds.refreshToken}`).digest('hex');
-}
+let loginRecusado: Credenciais | null = null;
 
 /** Ha um login no disco, e a CLI nao o recusou? */
 function temLogin(creds: Credenciais | null): boolean {
-  return !!(creds && creds.accessToken) && impressaoDoLogin(creds) !== loginRecusado;
+  if (!creds || !creds.accessToken) return false;
+  return creds.accessToken !== loginRecusado?.accessToken || creds.refreshToken !== loginRecusado?.refreshToken;
 }
 
 /** Como a CLI comeca a frase quando nao consegue entrar com o login que tem. */
@@ -263,8 +259,8 @@ function conferirLogin(type: string, data?: Record<string, unknown> | null): Rec
   const creds = readCredentials();
   const bin = resolveBinary();
   if (!creds || !bin) return data;
-  log.warn('[ai.claude-code] login refused:', data?.message);
-  loginRecusado = impressaoDoLogin(creds);
+  log.warn('[ai.claude-code] login refused by the CLI');
+  loginRecusado = creds;
   return { ...data, message: avisoDeLogin('Your Claude login has expired or was revoked.', bin.exe) };
 }
 

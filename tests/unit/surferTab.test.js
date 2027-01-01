@@ -157,7 +157,7 @@ describe('surfer-tab:serve', () => {
 describe('o redesenho quando o layout chega', () => {
   /** Roda o script da pagina com um navegador minimo e devolve o observador. */
   function rodar(html, janelaDaPagina) {
-    const codigo = /<script>([\s\S]*?)<\/script>/.exec(html)[1];
+    const codigo = html.split('<script>')[1].split('</script>')[0];
     let aoChegar;
     let opcoes;
     class PerformanceObserver {

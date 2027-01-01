@@ -7,7 +7,6 @@
  * componentes (temporaria) e o Electron.
  */
 
-import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -16,7 +15,27 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const req = createRequire(import.meta.url);
+// Os falsos entram por vi.mock, e nao pelo cache do require, para o teste
+// carregar o surfer_tab.ts: pelo require viria o .js gerado, e a cobertura
+// sairia com as linhas trocadas (ver vitest.config.mts).
+const falso = vi.hoisted(() => ({
+  handlers: new Map(), avisos: [], mortos: [], isAllowed: null, lancar: null, componentsPath: '',
+}));
+vi.mock('electron', () => ({
+  ipcMain: { handle: (canal, fn) => falso.handlers.set(canal, fn) },
+  BrowserWindow: {
+    getAllWindows: () => [{
+      isDestroyed: () => false,
+      webContents: { send: (canal, carga) => falso.avisos.push({ canal, ...carga }) },
+    }],
+  },
+}));
+vi.mock('electron-log', () => ({ default: { info() {}, warn() {}, error() {}, debug() {} } }));
+vi.mock('../../main/paths.js', () => ({ get componentsPath() { return falso.componentsPath; } }));
+vi.mock('../../main/compile/binary_allowlist.js', () => ({ isAllowed: (...a) => falso.isAllowed(...a) }));
+vi.mock('../../main/utils.js', () => ({ killProcessSilently: async (pid) => { falso.mortos.push(pid); } }));
+vi.mock('../../main/process_registry.js', () => ({ spawnTracked: (...a) => falso.lancar(...a) }));
+
 const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-surfer-tab-'));
 const components = path.join(raiz, 'components');
 const web = path.join(components, 'Packages', 'surfer', 'web');
@@ -25,24 +44,10 @@ const onda = path.join(raiz, 'onda.fst');
 const layout = path.join(raiz, 'auto.surf.ron');
 const PAGINA = '<html><body><canvas></canvas></body></html>';
 
-function injetar(modulo, exports) {
-  const caminho = req.resolve(modulo);
-  req.cache[caminho] = { id: caminho, filename: caminho, loaded: true, exports };
-}
-
-const handlers = new Map();
-const avisos = [];
-const janela = { isDestroyed: () => false, webContents: { send: (canal, carga) => avisos.push({ canal, ...carga }) } };
-injetar('electron', {
-  ipcMain: { handle: (canal, fn) => handlers.set(canal, fn) },
-  BrowserWindow: { getAllWindows: () => [janela] },
-});
-injetar('electron-log', { info() {}, warn() {}, error() {}, debug() {} });
-injetar('../../main/paths.js', { componentsPath: components });
+const { handlers, avisos, mortos } = falso;
+falso.componentsPath = components;
 const portao = { isAllowed: vi.fn(() => ({ ok: true })) };
-injetar('../../main/compile/binary_allowlist.js', portao);
-const mortos = [];
-injetar('../../main/utils.js', { killProcessSilently: async (pid) => { mortos.push(pid); } });
+falso.isAllowed = portao.isAllowed;
 
 /** O surver falso: responde o status e a onda no caminho com o token. */
 const survers = [];
@@ -61,17 +66,17 @@ const lancar = vi.fn((_bin, args) => {
   survers.push(srv);
   return Object.assign(new EventEmitter(), { pid: 1000 + survers.length, exitCode: null, killed: false });
 });
-injetar('../../main/process_registry.js', { spawnTracked: lancar });
+falso.lancar = lancar;
 
 let aba;
 const serve = (extra = {}) => handlers.get('surfer-tab:serve')(null, { surferBin, waveFile: onda, tabId: 'a1', ...extra });
 
-beforeAll(() => {
+beforeAll(async () => {
   fs.mkdirSync(web, { recursive: true });
   fs.writeFileSync(surferBin, 'MZ');
   fs.writeFileSync(onda, 'fst');
   fs.writeFileSync(layout, '(estado: 1)');
-  aba = req('../../main/ipc/surfer_tab.js');
+  aba = await import('../../main/ipc/surfer_tab.js');
   aba.register();
 });
 beforeEach(() => { fs.writeFileSync(path.join(web, 'index.html'), PAGINA); });

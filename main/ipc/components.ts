@@ -91,10 +91,25 @@ export function lerPercentual(linha: string): number | null {
 }
 
 /**
+ * Instala um componente e, antes dele, as dependências que faltam.
+ *
+ * Antes, e não depois: se a dependência não chegar, o componente que a pediu
+ * continua com o botão Baixar, e o segundo clique refaz só o que faltou. Na
+ * ordem contrária ele apareceria instalado e sem funcionar, que era o defeito.
+ */
+export async function instalar(chave: string, janela: BrowserWindow | null, forcar = false): Promise<Resultado> {
+  if (emAndamento) return { ok: false, erro: 'ja-ha-download', chave: emAndamento };
+  for (const dependencia of registro.dependenciasQueFaltam(chave)) {
+    const r = await instalarUm(dependencia, janela);
+    if (!r.ok) return r;
+  }
+  return instalarUm(chave, janela, forcar);
+}
+
+/**
  * Executa o instalador de um componente.
  */
-export function instalar(chave: string, janela: BrowserWindow | null, forcar = false): Promise<Resultado> {
-  if (emAndamento) return Promise.resolve({ ok: false, erro: 'ja-ha-download', chave: emAndamento });
+function instalarUm(chave: string, janela: BrowserWindow | null, forcar = false): Promise<Resultado> {
   // Os agentes de IA nao passam por script: quem baixa e o cli_downloader, em
   // processo, e a versao nova substitui a antiga sozinha (forcar nao se aplica).
   if (ia.conhece(chave)) return instalarIA(chave as 'claude' | 'codex', janela);
@@ -274,6 +289,7 @@ export async function remover(chave: string) {
 export function decidirConserto(
   diagnostico: { estado: string } | null | undefined,
   comp: { essencial?: boolean; requerParaCompilar?: boolean } | undefined,
+  usado = false,
 ): { conserta: boolean; forcar: boolean } {
   const estado = diagnostico?.estado;
   // Instalado e defeituoso, ou instalado e de outra versão: conserta sempre,
@@ -284,8 +300,9 @@ export function decidirConserto(
   }
   // Ausente: só o que a AURORA precisa para funcionar. Ausência de componente
   // opcional é escolha do usuário, não defeito, e um doctor que baixa o que
-  // ninguém pediu é um doctor que ninguém roda.
-  if (estado === 'ausente' && (comp?.essencial || comp?.requerParaCompilar)) {
+  // ninguém pediu é um doctor que ninguém roda. A dependência de um componente
+  // instalado não é escolha: sem ela, ele está quebrado (`usado`).
+  if (estado === 'ausente' && (comp?.essencial || comp?.requerParaCompilar || usado)) {
     return { conserta: true, forcar: false };
   }
   return { conserta: false, forcar: false };
@@ -303,7 +320,7 @@ export function decidirConserto(
  *    terminou inteira.
  * 3. Re-baixa com --force o que estiver INCOMPLETO ou DESATUALIZADO (carimbo
  *    de outra versão), e baixa o que estiver ausente sendo necessário para
- *    compilar.
+ *    compilar ou para um componente instalado.
  *
  * O QUE ELE NÃO FAZ, DE PROPÓSITO
  * -------------------------------
@@ -359,7 +376,7 @@ export async function doctor(janela: BrowserWindow | null) {
   for (const d of registro.diagnosticarTudo()) {
     if (d.estado === 'ok') { resultado.saudaveis.push(d.chave); continue; }
 
-    const veredito = decidirConserto(d, registro.obter(d.chave));
+    const veredito = decidirConserto(d, registro.obter(d.chave), registro.usadoPorInstalado(d.chave));
     if (!veredito.conserta) { resultado.ausentesOpcionais.push(d.chave); continue; }
 
     log.info(`[doctor] ${d.chave} ${d.estado}; faltando: ${d.faltando.join(', ') || '-'}; versao gravada: ${d.versaoInstalada || '-'}`);

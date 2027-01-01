@@ -10,11 +10,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-
-const require = createRequire(import.meta.url);
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // O cache aponta para uma pasta temporaria ANTES dos modulos serem carregados:
 // `AURORA_CLI_CACHE` e lido a cada chamada, mas `it.skipIf` abaixo roda na
@@ -22,8 +19,9 @@ const require = createRequire(import.meta.url);
 const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-ia-'));
 process.env.AURORA_CLI_CACHE = cache;
 
-const ia = require('../../main/components/ia.js');
-const downloader = require('../../main/ai/cli_downloader.js');
+// Por import, e nao por require, para carregar o .ts (ver vitest.config.mts).
+const ia = await import('../../main/components/ia.js');
+const { default: downloader } = await import('../../main/ai/cli_downloader.js');
 
 beforeEach(() => {
   fs.rmSync(cache, { recursive: true, force: true });
@@ -126,5 +124,33 @@ describe('remover', () => {
 
   it('chave desconhecida e recusada', async () => {
     expect((await ia.remover('nao-existe')).ok).toBe(false);
+  });
+});
+
+describe('instalar', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('conta o andamento do download em linhas para o cartao', async () => {
+    vi.spyOn(downloader, 'isDownloadable').mockReturnValue(true);
+    vi.spyOn(downloader, 'ensureCli').mockImplementation(async (_chave, { onProgress }) => {
+      onProgress({ phase: 'download', pct: 0 });
+      onProgress({ phase: 'download', pct: 50, received: 84_500_000, total: 169_000_000 });
+      onProgress({ phase: 'verify' });
+      onProgress({ phase: 'extract' });
+    });
+    const linhas = [];
+    await ia.instalar('claude', (linha, pct) => linhas.push([linha, pct]));
+    expect(linhas).toEqual([
+      ['[claude] 0%', 0],
+      ['[claude] 50% (84.5 / 169.0 MB)', 50],
+      ['[claude] conferindo a integridade', 100],
+      ['[claude] extraindo', 100],
+    ]);
+  });
+
+  it('recusa o que nao conhece e o que nao tem pacote para esta plataforma', async () => {
+    await expect(ia.instalar('msys', () => {})).rejects.toThrow('componente desconhecido');
+    vi.spyOn(downloader, 'isDownloadable').mockReturnValue(false);
+    await expect(ia.instalar('codex', () => {})).rejects.toThrow(/não tem download/);
   });
 });

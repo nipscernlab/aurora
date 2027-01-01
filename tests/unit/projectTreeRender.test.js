@@ -170,6 +170,24 @@ describe('RenderMixin.renderTree — empty state', () => {
         expect(container.querySelector('.verilog-empty-state')).toBeTruthy();
     });
 
+    // The text was written in English in the code (#426). The attributes are
+    // what makes an open tree follow a change of language.
+    it('speaks the language of the interface, and English before i18n is up', () => {
+        const texts = () => [...container.querySelectorAll('.verilog-empty-text [data-i18n]')]
+            .map((el) => [el.getAttribute('data-i18n'), el.textContent]);
+        mgr.renderTree();
+        expect(texts()).toEqual([
+            ['fileTree.empty.title', 'No synthesizable files'],
+            ['fileTree.empty.hint', 'Drag and drop .v or .py files here'],
+        ]);
+        container.innerHTML = '';
+        window.t = (key) => ({ 'fileTree.empty.title': 'Nenhum <arquivo>' })[key] || key;
+        try {
+            mgr.renderTree();
+            expect(texts()[0]).toEqual(['fileTree.empty.title', 'Nenhum <arquivo>']);
+        } finally { delete window.t; }
+    });
+
     it('drops stale processor separators when the project empties out', () => {
         mgr.verilogFiles = [f('top.v'), f('P/Hardware/x.v', { proc: 'P' })];
         mgr.renderTree();

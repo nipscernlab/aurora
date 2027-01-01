@@ -1,5 +1,5 @@
 {
-  "_leia": "Dados do manifesto dos CLIs de IA baixados sob demanda. Reescrito por scripts/sync-cli-manifest.js a partir de package.json e package-lock.json, e conferido por scripts/check-pinned-versions.js. A logica que consome isto, e o que cada campo significa, esta em main/ai/cli_manifest.ts. Nao edite a mao: rode npm i <pacote>@<versao> e depois node scripts/sync-cli-manifest.js.",
+  "_leia": "Dados do manifesto dos CLIs de IA baixados sob demanda. Reescrito por scripts/sync-cli-manifest.js a partir de package.json e package-lock.json, e conferido por scripts/check-pinned-versions.js. A logica que consome isto, e o que cada campo significa, esta em main/ai/cli_manifest.ts. Nao edite a mao: rode npm i <pacote>@<versao> e depois node scripts/sync-cli-manifest.js. A excecao sao downloadMB, tamanhoMB e medidoEm, que se medem e se escrevem a cada versao; tests/unit/aiCliPin.test.js cobra e diz como.",
   "claude": {
     "base": "@anthropic-ai/claude-code",
     "version": "2.1.358",
@@ -9,6 +9,9 @@
         "version": "2.1.358",
         "tarball": "https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/-/claude-code-win32-x64-2.1.358.tgz",
         "integrity": "sha512-b9yS5gEnQTGbNsu3FIhbqlgQ9g7Yplc9VCZWuOHR2Y4Wc996iZ/u8+3BE8W2IkPGn0+iqnaX/7gQ+NZbL3OHGA==",
+        "downloadMB": 169,
+        "tamanhoMB": 329,
+        "medidoEm": "2.1.358",
         "exe": "claude.exe",
         "rg": null
       }
@@ -23,6 +26,9 @@
         "version": "0.180.0-win32-x64",
         "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-win32-x64.tgz",
         "integrity": "sha512-d2lvL89PG2IqUOoF66EeGOUP9swhXcXDrjcEUqf0oEwa6jUWbGGpi6pnZWugr4UsqsHNcPgMlA5JnHINRH6g0Q==",
+        "downloadMB": 173,
+        "tamanhoMB": 515,
+        "medidoEm": "0.180.0-win32-x64",
         "exe": "vendor/x86_64-pc-windows-msvc/bin/codex.exe",
         "rg": "vendor/x86_64-pc-windows-msvc/codex-path",
         "exeLegado": [

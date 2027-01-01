@@ -135,8 +135,8 @@ export const RenderMixin: RenderizacaoDaArvore & ThisType<AnfitriaoDoRender & Re
                 emptyState.innerHTML = `
                     <i class="ph ph-folder-open verilog-empty-icon"></i>
                     <div class="verilog-empty-text">
-                        No synthesizable files<br>
-                        <strong>Drag and drop .v or .py files here</strong>
+                        <span data-i18n="fileTree.empty.title">${this._escapeHtml(traduzir('fileTree.empty.title', 'No synthesizable files'))}</span><br>
+                        <strong data-i18n="fileTree.empty.hint">${this._escapeHtml(traduzir('fileTree.empty.hint', 'Drag and drop .v or .py files here'))}</strong>
                     </div>
                 `;
                 container.appendChild(emptyState);

@@ -65,6 +65,11 @@ describe('decidirConserto', () => {
     }
   });
 
+  it('ausente, mas usado por um componente instalado: baixa, porque sem ele o outro está quebrado', () => {
+    expect(decidirConserto(d('ausente'), obter('gtkwave'), true)).toEqual({ conserta: true, forcar: false });
+    expect(decidirConserto(d('ok'), obter('gtkwave'), true)).toEqual({ conserta: false, forcar: false });
+  });
+
   it('quem é baixado quando falta é exatamente quem compila, mais o essencial', () => {
     // A lista inteira, de uma vez: é a resposta para "o que um doctor numa
     // máquina recém-instalada vai baixar sem perguntar".

@@ -22,7 +22,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const req = createRequire(import.meta.url);
 
@@ -184,6 +184,54 @@ describe('componentes:instalar', () => {
     expect(await handlers.get('componentes:instalar')(evento(null), 'verible')).toEqual({ ok: false, erro: 'ja-ha-download', chave: 'verible' });
     expect(await handlers.get('componentes:doctor')(evento(null))).toEqual({ ok: false, erro: 'ja-ha-download', chave: 'verible' });
     await primeiro;
+  });
+});
+
+// #423: o Surfer sem o GTKWave abria a onda sem layout, porque o fst2vcd.exe,
+// que le o cabecalho dela, so vem no pacote do GTKWave.
+describe('um componente que usa arquivos de outro', () => {
+  const EXE = { surfer: 'Packages/surfer/surfer-aurora.exe', gtkwave: 'Packages/gtkwave-nipscern/gtkwave.exe' };
+  const instalador = (chave, falha = false) => {
+    const { script, versao, carimbo } = registro.obter(chave);
+    const arquivos = { [EXE[chave]]: 'x', [carimbo]: versao };
+    if (chave === 'gtkwave') arquivos['Packages/gtkwave-nipscern/fst2vcd.exe'] = 'x';
+    fs.writeFileSync(path.join(scripts, script), falha ? 'process.exit(3);' : `
+      const fs = require('fs'); const path = require('path');
+      for (const [rel, texto] of Object.entries(${JSON.stringify(arquivos)})) {
+        const p = path.join(__dirname, '..', rel);
+        fs.mkdirSync(path.dirname(p), { recursive: true });
+        fs.writeFileSync(p, texto);
+      }`);
+  };
+  const temNoDisco = (chave) => fs.existsSync(path.join(components, EXE[chave]));
+  const iniciados = (j) => j.recebido.filter((p) => p.estado === 'iniciando').map((p) => p.chave);
+
+  beforeEach(() => { instalador('surfer'); instalador('gtkwave'); });
+  afterEach(() => { for (const k of Object.keys(EXE)) fs.rmSync(path.join(scripts, registro.obter(k).script), { force: true }); });
+
+  it('baixar o Surfer traz antes o GTKWave que falta, e so quando falta', async () => {
+    const j = janela();
+    expect(await handlers.get('componentes:instalar')(evento(j), 'surfer')).toEqual({ ok: true, chave: 'surfer' });
+    expect(iniciados(j)).toEqual(['gtkwave', 'surfer']);
+    const outra = janela();
+    await handlers.get('componentes:instalar')(evento(outra), 'surfer', { forcar: true });
+    expect(iniciados(outra)).toEqual(['surfer']);
+  });
+
+  it('se o GTKWave nao chega, o Surfer nao fica instalado pela metade', async () => {
+    instalador('gtkwave', true);
+    const r = await handlers.get('componentes:instalar')(evento(janela()), 'surfer');
+    expect(r.ok).toBe(false);
+    expect(temNoDisco('surfer')).toBe(false);
+  });
+
+  it('o doctor traz o GTKWave de quem ja tem so o Surfer', async () => {
+    await handlers.get('componentes:instalar')(evento(null), 'surfer');
+    fs.rmSync(path.join(components, 'Packages', 'gtkwave-nipscern'), { recursive: true });
+    invalidar();
+    const r = await handlers.get('componentes:doctor')(evento(null));
+    expect(r.consertados).toContain('gtkwave');
+    expect(temNoDisco('gtkwave')).toBe(true);
   });
 });
 

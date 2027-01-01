@@ -1,12 +1,11 @@
-// @ts-check
 /**
- * ia.js: os agentes de IA (Claude Code e Codex) como componentes do painel.
+ * ia.ts: os agentes de IA (Claude Code e Codex) como componentes do painel.
  *
  * POR QUE ELES ENTRAM NO PAINEL
  * -----------------------------
  * Os dois CLIs ja eram baixados sob demanda (main/ai/cli_downloader.js), no
- * primeiro turno que a pessoa roda contra cada um: sao 90 e 132 MB de download,
- * 287 e 370 MB em disco, e nao ha razao para um aluno que so compila C± ter
+ * primeiro turno que a pessoa roda contra cada um: sao centenas de megabytes
+ * cada um, no download e no disco, e nao ha razao para um aluno que so compila C± ter
  * isso na maquina. O que faltava era a pessoa ENXERGAR: o download acontecia
  * escondido atras do primeiro prompt, nao aparecia em lugar nenhum como
  * instalado, nao tinha botao para remover, e uma versao antiga ficava no disco
@@ -31,12 +30,15 @@
  * painel oferece Atualizar, e o download da versao nova apaga a antiga.
  */
 
-'use strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
-const fs = require('fs');
-const path = require('path');
+import downloader from '../ai/cli_downloader.js';
+import { MANIFEST } from '../ai/cli_manifest.js';
 
-const downloader = require('../ai/cli_downloader');
+// O localizador so e carregado ao remover, como era com o require no lugar.
+const requireTarde = createRequire(__filename);
 
 /**
  * O campo de imagem e o mesmo do catalogo de registry.js, porque o painel
@@ -44,53 +46,57 @@ const downloader = require('../ai/cli_downloader');
  * assets/icons, obrigatorio. Houve um `glifo` alternativo (classe do
  * Phosphor) e uma reserva no painel; nenhum componente os usou, e tres
  * estados para uma decisao que so tinha um sairam em 22/08/2026.
- *
- * @typedef {{
- *   chave: 'claude'|'codex', nome: string, resumo: string,
- *   tamanhoMB: number, downloadMB: number,
- *   icone: string,
- * }} ComponenteIA
  */
+interface ComponenteIA {
+  chave: 'claude' | 'codex';
+  nome: string;
+  resumo: string;
+  tamanhoMB: number;
+  downloadMB: number;
+  icone: string;
+}
 
-/** @type {ComponenteIA[]} */
-const CATALOGO = [
+/**
+ * Os tamanhos moram no manifesto, ao lado da versao em que foram medidos. Aqui
+ * eles eram numeros fixos, e o cartao continuou anunciando os da versao antiga
+ * depois de a versao fixada mudar (#426). So ha pacote para esta plataforma.
+ */
+function tamanhos(chave: 'claude' | 'codex'): { tamanhoMB: number; downloadMB: number } {
+  const { tamanhoMB, downloadMB } = MANIFEST[chave].platforms['win32:x64'];
+  return { tamanhoMB, downloadMB };
+}
+
+const CATALOGO: ComponenteIA[] = [
   {
     chave: 'claude',
     nome: 'Claude Code',
     resumo: 'O agente de programação da Anthropic, usado pela Aurora Intelligence no modo Claude Code.',
-    tamanhoMB: 287,
-    downloadMB: 90,
+    ...tamanhos('claude'),
     icone: 'ai_claude.svg',
   },
   {
     chave: 'codex',
     nome: 'Codex',
     resumo: 'O agente de programação da OpenAI, usado pela Aurora Intelligence no modo Codex.',
-    tamanhoMB: 370,
-    downloadMB: 132,
+    ...tamanhos('codex'),
     icone: 'ai_codex.svg',
   },
 ];
 
-/** @type {Map<string, ComponenteIA>} */
-const PORCHAVE = new Map(CATALOGO.map((c) => [c.chave, c]));
+const PORCHAVE: Map<string,ComponenteIA> = new Map(CATALOGO.map((c) => [c.chave, c]));
 
 /**
  * Este modulo responde por esta chave?
- * @param {string} chave
- * @returns {chave is 'claude'|'codex'}
  */
-function conhece(chave) {
+function conhece(chave: string): chave is 'claude'|'codex' {
   return PORCHAVE.has(chave);
 }
 
-/** @param {string} chave */
-function obter(chave) {
+function obter(chave: string) {
   return PORCHAVE.get(chave);
 }
 
-/** @param {string|null|undefined} p */
-function existe(p) {
+function existe(p: string|null|undefined) {
   try { return !!p && fs.statSync(p).isFile(); }
   catch (_) { return false; }
 }
@@ -101,10 +107,8 @@ function existe(p) {
  * O nome da pasta e `<pacote-seguro>@<versao>`; o prefixo ate o arroba
  * identifica o pacote, igual ao pruneStaleVersions do downloader.
  *
- * @param {'claude'|'codex'} chave
- * @returns {{ pasta: string, versao: string }[]}
  */
-function pastasDoCache(chave) {
+function pastasDoCache(chave: 'claude'|'codex'): { pasta: string; versao: string; }[] {
   const ip = downloader.installPaths(chave);
   if (!ip) return [];
   const raiz = path.dirname(ip.dir);
@@ -119,10 +123,8 @@ function pastasDoCache(chave) {
 }
 
 /**
- * @param {'claude'|'codex'} chave
- * @returns {{chave: string, estado: 'ok'|'ausente'|'desatualizado', faltando: string[], versaoInstalada: string|null}}
  */
-function diagnosticar(chave) {
+function diagnosticar(chave: 'claude'|'codex'): { chave: string; estado: 'ok'|'ausente'|'desatualizado'; faltando: string[]; versaoInstalada: string|null; } {
   const ip = downloader.installPaths(chave);
   if (!ip) return { chave, estado: 'ausente', faltando: [], versaoInstalada: null };
   if (existe(ip.exe)) return { chave, estado: 'ok', faltando: [], versaoInstalada: ip.entry.version };
@@ -135,7 +137,7 @@ function diagnosticar(chave) {
   // pasta (o Codex mudou o dele na 0.147.0), e e a lista `exeLegado` do
   // manifesto que lembra quais. Procurando so pelo caminho atual, o cache de
   // uma release anterior lia como ausente, e o painel oferecia um download
-  // novo em vez de uma atualizacao, com 370 MB da versao velha ainda no disco.
+  // novo em vez de uma atualizacao, com centenas de megabytes da versao velha ainda no disco.
   const relativos = [ip.entry.exe, ...(ip.entry.exeLegado || [])].map((r) => r.split('/'));
   const antiga = pastasDoCache(chave)
     .find((p) => relativos.some((rel) => existe(path.join(p.pasta, ...rel))));
@@ -177,10 +179,8 @@ function listar() {
  *
  * O downloader ja apaga a versao antiga depois de a nova chegar inteira.
  *
- * @param {'claude'|'codex'} chave
- * @param {(linha: string, percentual: number|null) => void} avisar
  */
-async function instalar(chave, avisar) {
+async function instalar(chave: 'claude'|'codex', avisar: (linha: string,percentual: number|null) => void) {
   const c = obter(chave);
   if (!c) throw new Error('componente desconhecido');
   if (!downloader.isDownloadable(chave)) {
@@ -189,7 +189,7 @@ async function instalar(chave, avisar) {
   await downloader.ensureCli(chave, {
     onProgress: (p) => {
       if (p.phase === 'download') {
-        const mb = (/** @type {number} */ n) => (n / 1e6).toFixed(1);
+        const mb = (n: number) => (n / 1e6).toFixed(1);
         const detalhe = p.total ? ` (${mb(p.received || 0)} / ${mb(p.total)} MB)` : '';
         avisar(`[${chave}] ${p.pct}%${detalhe}`, p.pct);
       } else if (p.phase === 'verify') {
@@ -205,9 +205,8 @@ async function instalar(chave, avisar) {
  * Remove o CLI: todas as versoes no cache, nao so a atual. O que a pessoa quer
  * ao clicar em Remover e o espaco de volta, e uma versao antiga esquecida
  * seria o contrario disso.
- * @param {'claude'|'codex'} chave
  */
-async function remover(chave) {
+async function remover(chave: 'claude'|'codex') {
   const c = obter(chave);
   if (!c) return { ok: false, erro: 'componente desconhecido' };
   const pastas = pastasDoCache(chave);
@@ -220,20 +219,11 @@ async function remover(chave) {
     }
     // O localizador guarda o caminho resolvido; sem isto a proxima chamada de
     // IA tentaria um binario que acabou de sumir.
-    try { require('../ai/cli_locator').invalidate(); } catch (_) { /* opcional */ }
+    try { requireTarde('../ai/cli_locator').invalidate(); } catch (_) { /* opcional */ }
     return { ok: true, chave, liberadoMB: pastas.length ? c.tamanhoMB : 0 };
   } catch (e) {
     return { ok: false, erro: e instanceof Error ? e.message : String(e) };
   }
 }
 
-module.exports = {
-  CATALOGO,
-  conhece,
-  obter,
-  diagnosticar,
-  diagnosticarTudo,
-  listar,
-  instalar,
-  remover,
-};
+export { CATALOGO, conhece, obter, diagnosticar, diagnosticarTudo, listar, instalar, remover };

@@ -145,6 +145,10 @@
   },
   "fileTree": {
     "importedSection": "Importados",
+    "empty": {
+      "title": "Nenhum arquivo sintetizável",
+      "hint": "Arraste e solte arquivos .v ou .py aqui"
+    },
     "crud": {
       "newFile": "Novo Arquivo...",
       "newFolder": "Nova Pasta...",
@@ -1442,8 +1446,8 @@
   "componentSummary": {
     "msys": "A cadeia de compilação: Icarus Verilog, Verilator, Yosys e o Python embarcado.",
     "yanc": "O compilador do SAPHO: o yanc, com o cmmcomp, o cppcomp, o asmcomp e o comp2gtkw, que traduzem C± e C++ em processador.",
-    "gtkwave": "O visualizador de formas de onda clássico, em janela própria.",
-    "surfer": "O visualizador de formas de onda embutido, dentro da AURORA.",
+    "gtkwave": "O visualizador de formas de onda clássico, em janela própria. O Surfer também usa arquivos dele.",
+    "surfer": "O visualizador de formas de onda embutido, dentro da AURORA. Usa um conversor do GTKWave, que é baixado junto quando falta.",
     "verible": "Diagnósticos, formatação e navegação em Verilog, dentro do editor.",
     "slang": "Análise semântica de SystemVerilog, que enxerga o que a sintática não vê.",
     "clang-format": "Formatação de C, C++ e C± com Shift+Alt+F.",

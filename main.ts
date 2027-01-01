@@ -100,7 +100,7 @@ import searchIpc from './main/ipc/search.js';
 import historicoIpc from './main/ipc/history.js';
 import shellIpc from './main/ipc/shell.js';
 import * as previewIpc from './main/ipc/preview.js';
-import surferTabIpc from './main/ipc/surfer_tab.js';
+import * as surferTabIpc from './main/ipc/surfer_tab.js';
 import pylibsIpc from './main/ipc/pylibs.js';
 import docsIpc from './main/ipc/docs.js';
 import docsWindowIpc from './main/ipc/docs_window.js';

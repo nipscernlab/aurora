@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is
 loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project loosely follows [Semantic Versioning](https://semver.org).
 
+## [7.1.4](https://github.com/nipscernlab/aurora/compare/v7.1.3...v7.1.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* correct the four defects found in release 7.1.3 ([#427](https://github.com/nipscernlab/aurora/issues/427)) ([328fe37](https://github.com/nipscernlab/aurora/commit/328fe37086951b86e84472f163b7bf20e0b6699d))
+
 ## [7.1.3](https://github.com/nipscernlab/aurora/compare/v7.1.2...v7.1.3) (2026-12-31)
 
 

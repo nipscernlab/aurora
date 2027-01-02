@@ -253,10 +253,6 @@ confirmed". Delete the old key from the App after that, not before. The dry run
 does not create a tag, so it does not prove the bypass of the tag ruleset; only a
 real release does.
 
-`SAPHO_RELEASE_TOKEN`, the personal token used until 7.1.2, stays stored until
-the first release published with the App. Then revoke it, delete the secret and
-remove this paragraph. It expires on 2027-10-01.
-
 ### Code signing
 
 The installer is signed through the SignPath Foundation, organisation SAPHO

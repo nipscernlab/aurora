@@ -1,6 +1,9 @@
-// @ts-check
+
+import { createRequire } from 'node:module';
+
+const requireTarde = createRequire(__filename);
 /**
- * notify.js: avisa a janela quando algo foi barrado por componente ausente.
+ * notify.ts: avisa a janela quando algo foi barrado por componente ausente.
  *
  * POR QUE ISTO NÃO FICOU NA INTERFACE
  * -----------------------------------
@@ -23,13 +26,10 @@
  * efeito de um aviso repetido é a pessoa aprender a fechá-lo sem ler.
  */
 
-'use strict';
-
 /** Quanto tempo o mesmo componente fica sem repetir o aviso. */
 const SILENCIO_MS = 30000;
 
-/** @type {Map<string, number>} */
-const ultimoAviso = new Map();
+const ultimoAviso: Map<string,number> = new Map();
 
 /**
  * Anuncia que algo foi recusado por falta de componente.
@@ -37,10 +37,8 @@ const ultimoAviso = new Map();
  * Nunca lança. É chamado de dentro do portão de execução, e um portão que
  * quebra ao tentar avisar seria pior do que um portão calado.
  *
- * @param {string} chave
- * @param {string} mensagem
  */
-function anunciarAusencia(chave, mensagem) {
+function anunciarAusencia(chave: string, mensagem: string) {
   try {
     const agora = Date.now();
     const antes = ultimoAviso.get(chave) || 0;
@@ -49,7 +47,7 @@ function anunciarAusencia(chave, mensagem) {
 
     // Carregado aqui, e não no topo: este módulo é alcançado por
     // binary_allowlist, que os testes carregam fora do Electron.
-    const { BrowserWindow } = require('electron');
+    const { BrowserWindow } = requireTarde('electron');
     if (!BrowserWindow) return;
     for (const janela of BrowserWindow.getAllWindows()) {
       if (janela.isDestroyed()) continue;
@@ -58,4 +56,4 @@ function anunciarAusencia(chave, mensagem) {
   } catch (_) { /* avisar e cortesia; barrar ja aconteceu */ }
 }
 
-module.exports = { anunciarAusencia };
+export { anunciarAusencia };

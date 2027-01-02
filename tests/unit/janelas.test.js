@@ -177,6 +177,17 @@ describe('a janela principal', () => {
     expect(j.webContents.enviados.at(-1)).toEqual(['window-state', { isMaximized: true, isFullScreen: false }]);
   });
 
+  it('o aviso de componente em falta vai so para a janela usada por ultimo', async () => {
+    const { anunciarAusencia } = await import('../../main/components/notify.ts');
+    const a = janelas.createMainWindow();
+    const b = janelas.createMainWindow();
+    a.emitir('focus');
+    anunciarAusencia('gtkwave', 'falta');
+    const avisos = (j) => j.webContents.enviados.filter(([canal]) => canal === 'componentes:ausente');
+    expect(avisos(a)).toEqual([['componentes:ausente', { chave: 'gtkwave', mensagem: 'falta' }]]);
+    expect(avisos(b)).toEqual([]);
+  });
+
   it('o arquivo pedido na linha de comando abre quando a pagina carrega', () => {
     state.fileToOpen = 'C:\\p\\p.spf';
     const a = janelas.createMainWindow();

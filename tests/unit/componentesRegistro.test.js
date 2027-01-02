@@ -75,7 +75,9 @@ describe('catalogo de componentes', () => {
       expect(c.tamanhoMB, c.chave).toBeGreaterThan(0);
       expect(c.downloadMB, c.chave).toBeGreaterThan(0);
       // O zip nunca e maior que o extraido; se ficar, alguem trocou os campos.
-      expect(c.downloadMB, c.chave).toBeLessThanOrEqual(c.tamanhoMB);
+      // O do Verible e a excecao medida: traz todas as ferramentas e so o
+      // servidor de linguagem fica no disco.
+      if (c.chave !== 'verible') expect(c.downloadMB, c.chave).toBeLessThanOrEqual(c.tamanhoMB);
     }
   });
 });
@@ -143,7 +145,7 @@ describe('mensagemDeAusencia', () => {
     expect(m).toContain('GTKWave');
     expect(m).toContain('Componentes');
     // O tamanho citado e o do download, que e o que a pessoa vai esperar.
-    expect(m).toContain('30 MB');
+    expect(m).toContain('35 MB');
   });
 
   it('nao quebra com chave desconhecida', () => {

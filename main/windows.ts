@@ -12,6 +12,7 @@ import log from 'electron-log';
 import state from './state.js';
 import recents from './recents.js';
 import { stopAllToolchain } from './process_registry.js';
+import { acompanharJanela } from './components/notify.js';
 import { loadPage, pageUrl } from './render_loader.js';
 import { createRequire } from 'node:module';
 
@@ -297,6 +298,8 @@ function createMainWindow(opts: { deferShow?: boolean; } = {}) {
   // tudo o que o main mandava para a interface foi para a ultima criada.
   state.mainWindow = mainWindow;
   requireTarde('./main_windows').registrar(mainWindow);
+  // O aviso de componente em falta vai para a janela usada por ultimo.
+  acompanharJanela(mainWindow);
 
   // So a pagina do PRISM, so com o preload do PRISM, e sempre isolada. Qualquer
   // outro <webview> que apareca no renderer e barrado aqui, antes de existir.

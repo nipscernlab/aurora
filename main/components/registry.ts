@@ -30,7 +30,7 @@
  *
  * O QUE FICA NO INSTALADOR, E O QUE NÃO FICA
  * ------------------------------------------
- * Só os compiladores do YANC, que são doze megabytes e são o SAPHO em si.
+ * Só os compiladores do YANC, que não chegam a dois megabytes e são o SAPHO em si.
  *
  * A cadeia de compilação NÃO fica, e essa é a decisão que sustenta a ideia
  * inteira: ela sozinha são 272 MB de download e 955 MB em disco, mais da
@@ -120,6 +120,8 @@ const VALIDADE_MS = 3000;
  * `sentinela` é relativa a components/. `tamanhoMB` é o tamanho em disco e
  * `downloadMB` o que trafega, que são números bem diferentes e os dois
  * importam: um é o espaço que a pessoa cede, o outro é o tempo que ela espera.
+ * Os dois são medidos em 1024 * 1024 bytes, como o Windows mostra, e mudam
+ * junto com a `versao`: a troca de tag pede medir de novo.
  * `essencial` marca o que não pode ser removido. `requerParaCompilar` marca o
  * que a AURORA precisa para compilar qualquer coisa.
  *
@@ -173,9 +175,9 @@ export const COMPONENTES: Componente[] = [
       'Header/cmath',
       'Macros/float_sin.asm',
     ],
-    tamanhoMB: 12,
-    downloadMB: 5,
-    // O único que fica no instalador. São doze megabytes, e é o SAPHO em si.
+    tamanhoMB: 2,
+    downloadMB: 1,
+    // O único que fica no instalador. Não chega a dois megabytes, e é o SAPHO em si.
     essencial: true,
     requerParaCompilar: true,
     script: 'download-yanc.cts',
@@ -190,8 +192,8 @@ export const COMPONENTES: Componente[] = [
     resumo: 'O visualizador de formas de onda clássico, em janela própria. O Surfer também usa arquivos dele.',
     sentinela: 'Packages/gtkwave-nipscern/gtkwave.exe',
     arquivosChave: ['Packages/gtkwave-nipscern/fst2vcd.exe'],
-    tamanhoMB: 88,
-    downloadMB: 30,
+    tamanhoMB: 80,
+    downloadMB: 35,
     essencial: false,
     script: 'download-gtkwave-nipscern.cts',
     versao: 'v0.1.2-nipscern',
@@ -204,8 +206,9 @@ export const COMPONENTES: Componente[] = [
     resumo: 'O visualizador de formas de onda embutido, dentro da AURORA. Usa um conversor do GTKWave, que é baixado junto quando falta.',
     sentinela: 'Packages/surfer/surfer-aurora.exe',
     arquivosChave: [],
-    tamanhoMB: 43,
-    downloadMB: 16,
+    tamanhoMB: 56,
+    // Sao dois zips: o programa (15,3) e a pagina que roda na aba (4,7).
+    downloadMB: 20,
     essencial: false,
     // O layout automatico sai do cabecalho da onda, e quem o extrai e o
     // fst2vcd.exe, que so vem no pacote do GTKWave. Sem ele a onda abria sem
@@ -224,7 +227,8 @@ export const COMPONENTES: Componente[] = [
     sentinela: 'Packages/verible/bin/verible-verilog-ls.exe',
     arquivosChave: [],
     tamanhoMB: 3,
-    downloadMB: 2,
+    // O zip traz todas as ferramentas do Verible; so o servidor e extraido.
+    downloadMB: 7,
     essencial: false,
     script: 'download-verible.cts',
     versao: 'v0.0-4296-g0f262651',
@@ -258,7 +262,7 @@ export const COMPONENTES: Componente[] = [
     sentinela: 'Packages/clang-format/bin/clang-format.exe',
     arquivosChave: [],
     tamanhoMB: 3,
-    downloadMB: 2,
+    downloadMB: 3,
     essencial: false,
     script: 'download-clang-format.js',
     versao: 'master-796e77c',
